@@ -1,0 +1,37 @@
+import std.cmath
+
+constant PI = 3.141592653589793
+
+function sqrt(x: float) -> float:
+    unsafe:
+        return cmath.sqrt(x)
+
+function pow(x: float, y: float) -> float:
+    unsafe:
+        return cmath.pow(x, y)
+
+function sin(x: float) -> float:
+    unsafe:
+        return cmath.sin(x)
+
+function cos(x: float) -> float:
+    unsafe:
+        return cmath.cos(x)
+
+function floor(x: float) -> float:
+    unsafe:
+        return cmath.floor(x)
+
+function ceil(x: float) -> float:
+    unsafe:
+        return cmath.ceil(x)
+
+function min<T>(a: T, b: T) -> T:
+    if a < b:
+        return a
+    return b
+
+function max<T>(a: T, b: T) -> T:
+    if a > b:
+        return a
+    return b

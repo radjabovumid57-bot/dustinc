@@ -1,0 +1,41 @@
+# Sounds: WAV files and simple tones, on Windows and Android. Build with --sdk sdk/gfx.
+# A sound is a number (0: none); so is a playing voice. Use from one thread.
+extern "sound.h":
+    function sound_load(path: str) -> i32
+    function sound_tone(frequency: f64, seconds: f64) -> i32
+    function sound_play(sound: i32, volume: f64, loop: bool) -> i32
+    function sound_playing(voice: i32) -> bool
+    function sound_stop(voice: i32)
+    function sound_stop_all()
+
+# A WAV file with 8 or 16-bit samples; 0 if it cannot be read.
+function load(path: str) -> i32:
+    unsafe:
+        return sound_load(path)
+
+# A pure tone: frequency in hertz, length in seconds (at most 30).
+function tone(frequency: f64, seconds: f64) -> i32:
+    unsafe:
+        return sound_tone(frequency, seconds)
+
+# Volume from 0 to 1. Up to 16 sounds at once; 0 if it cannot be played.
+function play(sound: i32, volume: f64) -> i32:
+    unsafe:
+        return sound_play(sound, volume, false)
+
+# Plays again and again until stopped: for music.
+function play_loop(sound: i32, volume: f64) -> i32:
+    unsafe:
+        return sound_play(sound, volume, true)
+
+function playing(voice: i32) -> bool:
+    unsafe:
+        return sound_playing(voice)
+
+function stop(voice: i32):
+    unsafe:
+        sound_stop(voice)
+
+function stop_all():
+    unsafe:
+        sound_stop_all()

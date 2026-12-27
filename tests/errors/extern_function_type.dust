@@ -1,0 +1,6 @@
+# only function() can be passed to C
+extern "x.h":
+    function f(g: function(int))
+
+function main():
+    pass

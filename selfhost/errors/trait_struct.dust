@@ -1,0 +1,9 @@
+# does not satisfy Show
+trait Show:
+    function show() -> str
+
+struct Box<T: Show>:
+    x: T
+
+function f(b: Box<int>):
+    pass

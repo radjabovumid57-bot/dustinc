@@ -1,0 +1,3 @@
+# 'read' is only allowed in 'unsafe:'
+function f(p: Ptr<int>):
+    x = p.read()

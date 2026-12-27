@@ -1,0 +1,57 @@
+# Driver for the first IDE (ATA) disk, by polling. A sector is 512 bytes.
+import port
+
+constant DATA: u16 = 0x1F0
+constant COUNT: u16 = 0x1F2
+constant LBA0: u16 = 0x1F3
+constant LBA1: u16 = 0x1F4
+constant LBA2: u16 = 0x1F5
+constant DRIVE: u16 = 0x1F6
+constant COMMAND: u16 = 0x1F7     # reading it gives the status
+
+constant TRIES = 1000000
+
+# Waits until the disk is not busy and has the wanted status bits.
+function ready(wanted: u8) -> bool:
+    for i in 0..TRIES:
+        status = port.read(COMMAND)
+        if status == 0 or status == 0xFF:
+            return false            # there is no disk
+        if status & 0x80 == 0:
+            if status & 0x21 != 0:
+                return false        # the disk reports an error
+            if status & wanted == wanted:
+                return true
+    return false
+
+function start(sector: int, command: u8) -> bool:
+    # Select the disk first: the status belongs to whatever is selected, and the
+    # BIOS may have left another device.
+    port.write(DRIVE, u8(0xE0 | ((sector >> 24) & 0x0F)))
+    for i in 0..4:
+        port.read(COMMAND)          # the selection takes a moment
+    if not ready(0x40):
+        return false
+    port.write(COUNT, 1)
+    port.write(LBA0, u8(sector & 0xFF))
+    port.write(LBA1, u8((sector >> 8) & 0xFF))
+    port.write(LBA2, u8((sector >> 16) & 0xFF))
+    port.write(COMMAND, command)
+    return ready(0x08)
+
+function read(sector: int, inout data: [u8; 512]) -> bool:
+    if not start(sector, 0x20):
+        return false
+    for i in 0..256:
+        word = port.read16(DATA)
+        data[i * 2] = u8(word & 0xFF)
+        data[i * 2 + 1] = u8(word >> 8)
+    return true
+
+function write(sector: int, data: [u8; 512]) -> bool:
+    if not start(sector, 0x30):
+        return false
+    for i in 0..256:
+        port.write16(DATA, u16(data[i * 2]) | (u16(data[i * 2 + 1]) << 8))
+    port.write(COMMAND, 0xE7)       # flush the disk's own cache
+    return ready(0x40)

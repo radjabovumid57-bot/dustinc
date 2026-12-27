@@ -1,0 +1,27 @@
+# Text files.
+import std.core
+import std.strings
+
+function read(path: str) -> core.Option<str>:
+    ok = false
+    text = __file_read(path, inout ok)
+    if ok:
+        return core.Option.Some(text)
+    return core.Option.Nothing
+
+# The lines of a file without their ends.
+function read_lines(path: str) -> core.Option<List<str>>:
+    ok = false
+    text = __file_read(path, inout ok)
+    if not ok:
+        return core.Option.Nothing
+    lines = strings.split(strings.replace(text, "\r\n", "\n"), "\n")
+    if len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+    return core.Option.Some(lines)
+
+function write(path: str, text: str) -> bool:
+    return __file_write(path, text, false)
+
+function append(path: str, text: str) -> bool:
+    return __file_write(path, text, true)

@@ -1,0 +1,17 @@
+# Mandelbrot: how many steps all the points take together.
+function main():
+    total = 0
+    for y in 0..400:
+        for x in 0..600:
+            cr = f64(x) / 200.0 - 2.0
+            ci = f64(y) / 200.0 - 1.0
+            a = 0.0
+            b = 0.0
+            steps = 0
+            while steps < 200 and a * a + b * b < 4.0:
+                next = a * a - b * b + cr
+                b = 2.0 * a * b + ci
+                a = next
+                steps += 1
+            total += steps
+    print(total)

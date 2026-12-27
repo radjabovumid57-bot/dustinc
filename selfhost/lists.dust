@@ -1,0 +1,30 @@
+struct Bag:
+    items: List<int>
+
+function total(b: Bag) -> int:
+    sum = 0
+    for i in 0..len(b.items):
+        sum += b.items[i]
+    return sum
+
+function sum_list(xs: List<int>) -> int:
+    total = 0
+    for i in 0..len(xs):
+        total += xs[i]
+    return total
+
+function nested() -> List<List<int>>:
+    return [[1, 2], [3, 4, 5]]
+
+function main():
+    print(sum_list([1, 2, 3, 4]))
+    empty: List<int> = []
+    print(len(empty))
+    b = Bag(items = [10, 20, 30])
+    print(total(b))
+    outer = nested()
+    print(len(outer))
+    print(len(outer[1]))
+    print(outer[1][2])
+    words: List<str> = ["a", "b", "c"]
+    print(words[1])

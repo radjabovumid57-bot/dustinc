@@ -1,0 +1,9 @@
+# hello.dust
+name = "dustinc"
+version = 1
+
+function main():
+    print("Welcome to", name)
+    print("Version:", version)
+
+main()

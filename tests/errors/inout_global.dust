@@ -1,0 +1,6 @@
+# a global cannot be passed
+g = 1
+function f(inout x: int):
+    pass
+function main():
+    f(inout g)

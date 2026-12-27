@@ -1,0 +1,15 @@
+# Connect MOSI (GPIO11) to MISO (GPIO13): every byte sent comes back.
+import spi
+import time
+
+function main():
+    error = spi.open(11, 13, 12, 10, 1000000)
+    if error != 0:
+        print("spi error", error)
+        return
+    value: u8 = 0
+    while true:
+        answer = spi.transfer_byte(value)
+        print("sent", value, "received", answer)
+        value += 1
+        time.sleep_ms(500)

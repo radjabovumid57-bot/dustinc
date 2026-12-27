@@ -1,0 +1,9 @@
+struct Box<T>:
+    value: T
+
+    function bad(self, v: T):
+        self.value = v
+
+function main():
+    b = Box(value = 5)
+    b.bad(9)

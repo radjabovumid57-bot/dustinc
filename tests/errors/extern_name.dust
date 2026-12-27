@@ -1,0 +1,3 @@
+# reserved by the compiler
+extern "C":
+    function t1()

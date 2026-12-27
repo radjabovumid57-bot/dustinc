@@ -1,0 +1,61 @@
+# Driver for the 80x25 text screen: two bytes a character at 0xB8000.
+import port
+
+constant WIDTH = 80
+constant HEIGHT = 25
+constant COLOR: u16 = 0x0F00     # white on black
+
+row = 0
+column = 0
+
+function cell(at: int, value: u16):
+    unsafe:
+        screen: Ptr<u16> = Ptr(0xB8000)
+        screen.offset(at).volatile_write(value)
+
+function cell_at(at: int) -> u16:
+    unsafe:
+        screen: Ptr<u16> = Ptr(0xB8000)
+        return screen.offset(at).volatile_read()
+
+# Moves the blinking cursor to where the next character goes.
+function show_cursor():
+    at = row * WIDTH + column
+    port.write(0x3D4, 0x0F)
+    port.write(0x3D5, u8(at & 0xFF))
+    port.write(0x3D4, 0x0E)
+    port.write(0x3D5, u8(at >> 8))
+
+function clear():
+    for i in 0..WIDTH * HEIGHT:
+        cell(i, COLOR | 32)
+    row = 0
+    column = 0
+    show_cursor()
+
+function new_line():
+    column = 0
+    row += 1
+    if row == HEIGHT:
+        for i in 0..WIDTH * (HEIGHT - 1):
+            cell(i, cell_at(i + WIDTH))
+        for i in WIDTH * (HEIGHT - 1)..WIDTH * HEIGHT:
+            cell(i, COLOR | 32)
+        row = HEIGHT - 1
+
+function draw(byte: u8):
+    if byte == 10:
+        new_line()
+    elif byte == 8:
+        if column > 0:
+            column -= 1
+            cell(row * WIDTH + column, COLOR | 32)
+    else:
+        cell(row * WIDTH + column, COLOR | u16(byte))
+        column += 1
+        if column == WIDTH:
+            new_line()
+
+function put(byte: u8):
+    draw(byte)
+    show_cursor()

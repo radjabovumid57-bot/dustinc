@@ -1,0 +1,6 @@
+# already passed as 'inout'
+function f(inout x: int, inout y: int):
+    pass
+function main():
+    b = 1
+    f(inout b, inout b)

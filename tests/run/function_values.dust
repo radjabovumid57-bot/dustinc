@@ -1,0 +1,65 @@
+# A function's name is a value: it can be stored, passed and called.
+import std.math
+
+struct Rule:
+    name: str
+    apply: function(int) -> int
+
+function double(x: int) -> int:
+    return x * 2
+
+function square(x: int) -> int:
+    return x * x
+
+function add(a: int, b: int) -> int:
+    return a + b
+
+function hello():
+    print("hello")
+
+function longer(a: str, b: str) -> bool:
+    return len(a) > len(b)
+
+function map<T, R>(items: List<T>, f: function(T) -> R) -> List<R>:
+    result: List<R> = List()
+    for i in 0..len(items):
+        result.push(f(items[i]))
+    return result
+
+function reduce<T>(items: List<T>, start: T, f: function(T, T) -> T) -> T:
+    total = start
+    for i in 0..len(items):
+        total = f(total, items[i])
+    return total
+
+function best(items: List<str>, better: function(str, str) -> bool) -> str:
+    found = items[0]
+    for i in 1..len(items):
+        if better(items[i], found):
+            found = items[i]
+    return found
+
+function pick(which: int) -> function(int) -> int:
+    if which == 0:
+        return double
+    return square
+
+function twice(f: function(int) -> int, x: int) -> int:
+    return f(f(x))
+
+function main():
+    numbers: List<int> = [1, 2, 3, 4]
+    squares = map(numbers, square)
+    print(reduce(squares, 0, add))
+    print(best(["a", "abc", "ab"], longer))
+    for which in 0..2:
+        f = pick(which)
+        print(f(7), twice(f, 3), f == double)
+    rules: List<Rule> = [Rule(name = "d", apply = double), Rule(name = "s", apply = square)]
+    for i in 0..len(rules):
+        g = rules[i].apply
+        print(rules[i].name, g(5))
+    greet = hello
+    greet()
+    worker = spawn twice(square, 3)
+    print(worker.join())

@@ -1,0 +1,14 @@
+function main():
+    limit = 20000000
+    composite: List<bool> = List()
+    for i in 0..limit:
+        composite.push(false)
+    count = 0
+    for i in 2..limit:
+        if not composite[i]:
+            count += 1
+            j = i * i
+            while j < limit:
+                composite[j] = true
+                j += i
+    print(count)

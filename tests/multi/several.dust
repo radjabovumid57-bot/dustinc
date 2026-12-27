@@ -1,0 +1,35 @@
+# Each mistake is reported once; what follows from it is not.
+struct P:
+    x: int
+
+function first():
+    a = missing
+    b = a + 1              # a was never declared: not another error
+    print(a, b)
+    c: int = "text"
+
+function second(n: int) -> int:
+    if n > 0:
+        break
+    unsafe:
+        d = nothing()
+    for i in 0..n:
+        i = 5
+    f = function(v: int) -> int: v + unknown_name
+    p = P(x = 1)
+    p.y = 2
+    return n
+
+function third() -> int:
+    print(third() + "x")
+
+function identity<T>(v: T) -> T:
+    return v + 1
+
+function main():
+    s = identity("s")
+    match 3:
+        case 1:
+            z = 1 + true
+        case _:
+            pass

@@ -1,0 +1,12 @@
+# ESP32 time. Build with tools/esp32.py.
+extern "dust_hal.h":
+    function hal_sleep_ms(ms: u32)
+    function hal_micros() -> i64
+
+function sleep_ms(ms: u32):
+    unsafe:
+        hal_sleep_ms(ms)
+
+function micros() -> i64:
+    unsafe:
+        return hal_micros()

@@ -1,0 +1,2 @@
+# expected i64, found str
+import lib.broken

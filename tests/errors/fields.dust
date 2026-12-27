@@ -1,0 +1,5 @@
+# missing field 'b'
+struct P:
+    a: int
+    b: int
+p = P(a = 1)

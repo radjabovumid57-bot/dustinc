@@ -1,0 +1,5 @@
+function f(a: int):
+    pass
+
+function main():
+    f("a")

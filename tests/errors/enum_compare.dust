@@ -1,0 +1,5 @@
+# does not work on E
+enum E:
+    A
+    B(x: int)
+print(E.A == E.A)

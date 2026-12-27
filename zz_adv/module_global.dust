@@ -1,0 +1,8 @@
+import mod
+
+function main():
+    mod.change()
+    mod.show(mod.text)
+    a = mod.text
+    mod.change()
+    print(a, mod.text + "")

@@ -1,0 +1,10 @@
+# Built with --debug and run under gdb by the tests.
+function square(n: int) -> int:
+    result = n * n
+    return result
+
+function main():
+    total = 0
+    for i in 1..4:
+        total += square(i)
+    print(total)

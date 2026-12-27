@@ -1,0 +1,8 @@
+# The C functions behind std.math.
+extern "math.h":
+    function sqrt(x: float) -> float
+    function pow(x: float, y: float) -> float
+    function sin(x: float) -> float
+    function cos(x: float) -> float
+    function floor(x: float) -> float
+    function ceil(x: float) -> float

@@ -1,0 +1,16 @@
+extern "C":
+    function abs(x: i32) -> i32
+    function toupper(c: i32) -> i32
+
+extern "math.h":
+    function sqrt(x: float) -> float
+    function frexp(x: float, inout exponent: i32) -> float
+
+function main():
+    exponent: i32 = 0
+    unsafe:
+        a = abs(-7)
+        u = toupper(97)
+        root = sqrt(16.0)
+        part = frexp(8.0, inout exponent)
+    print(a, u, root, part, exponent)

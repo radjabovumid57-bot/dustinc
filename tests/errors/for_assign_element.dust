@@ -1,0 +1,5 @@
+# cannot change or move 'a' while a 'for' loop is going through it
+function main():
+    a: List<int> = [1, 2, 3]
+    for x in a:
+        a[0] = 5

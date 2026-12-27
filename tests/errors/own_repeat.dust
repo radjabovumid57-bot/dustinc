@@ -1,0 +1,4 @@
+# cannot repeat a value that owns memory
+function main():
+    a: List<int> = [1]
+    b = [a.clone(); 3]

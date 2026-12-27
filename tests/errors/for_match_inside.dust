@@ -1,0 +1,14 @@
+# cannot change or move 'a' while a 'for' loop is going through it
+enum E:
+    A
+    B
+
+function main():
+    a: List<int> = [1, 2, 3]
+    e = E.A
+    for x in a:
+        match e:
+            case A:
+                a.push(x)
+            case B:
+                pass

@@ -1,0 +1,12 @@
+say 1
+say 2
+say 3
+206
+short circuit
+i 0
+i 2
+i 3
+say 0
+say 1
+say 2
+positive

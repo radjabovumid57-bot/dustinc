@@ -1,0 +1,6 @@
+# cannot move 'row': it stays in the list, use .clone() or take elements out with pop()
+function main():
+    w: List<List<int>> = [[1], [2]]
+    keep: List<List<int>> = List()
+    for row in w:
+        keep.push(row)

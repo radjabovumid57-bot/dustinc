@@ -1,0 +1,8 @@
+# cannot assign to 'x': it is the element of a 'for' loop
+function f(inout x: int):
+    x = 1
+
+function main():
+    a: List<int> = [1, 2, 3]
+    for x in a:
+        f(inout x)

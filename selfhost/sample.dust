@@ -1,0 +1,92 @@
+# Uses what the self-hosted compiler understands; test.py compares its output
+# with that of the main compiler.
+struct Item:
+    name: str
+    count: int
+
+struct Shop:
+    items: List<Item>
+    sold: int
+
+enum Color:
+    Red
+    Green
+
+enum Tree:
+    Leaf(value: int)
+    Many(values: List<int>)
+    Empty
+
+function total(tree: Tree) -> int:
+    match tree:
+        case Leaf(value):
+            return value
+        case Many(values):
+            sum = 0
+            for i in 0..len(values):
+                sum += values[i]
+            return sum
+        case Tree.Empty:
+            return 0
+
+function word(n: int) -> str:
+    match n:
+        case -1:
+            return "minus one"
+        case 0:
+            return "zero"
+        case _:
+            return "many"
+
+function add(inout shop: Shop, name: str, count: int):
+    shop.items.push(Item(name = name, count = count))
+
+function sell(inout shop: Shop, name: str) -> bool:
+    for i in 0..len(shop.items):
+        if shop.items[i].name == name and shop.items[i].count > 0:
+            shop.items[i].count -= 1
+            shop.sold += 1
+            return true
+    return false
+
+function gcd(a: int, b: int) -> int:
+    while b != 0:
+        rest = a % b
+        a2 = b
+        b2 = rest
+        return gcd(a2, b2)
+    return a
+
+function main():
+    shop = Shop(items = List(), sold = 0)
+    add(inout shop, "apple", 2)
+    add(inout shop, "pear", 1)
+    for turn in 0..3:
+        print("apple", sell(inout shop, "apple"), "pear", sell(inout shop, "pear"))
+    print("sold", shop.sold, "kinds", len(shop.items))
+    text = ""
+    for i in 0..len(shop.items):
+        text += shop.items[i].name + "=" + str(shop.items[i].count) + ";"
+    print(text, len(text), text.slice(0, 5), chr(text.byte(0)))
+    print(gcd(1071, 462), -7 / 2, -7 % 2, not true or false)
+    grid: List<List<int>> = List()
+    for y in 0..3:
+        row: List<int> = List()
+        for x in 0..3:
+            row.push(x * y)
+        grid.push(row)
+    print(grid[2][2], grid[1][2], len(grid))
+    kids: List<int> = List()
+    kids.push(3)
+    kids.push(39)
+    print(total(Tree.Many(kids)), total(Tree.Leaf(value = 7)), total(Tree.Empty))
+    print(word(-1), word(0), word(7))
+    color = Color.Green
+    print(color == Color.Green, color != Color.Red)
+    x = 100
+    match Tree.Leaf(5):
+        case Leaf(x):
+            print("inside", x)
+        case _:
+            pass
+    print("outside", x)

@@ -1,0 +1,3 @@
+# cannot move out of an 'inout' parameter
+function f(inout x: List<int>) -> List<int>:
+    return x

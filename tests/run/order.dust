@@ -1,0 +1,30 @@
+counter = 0
+function next_value() -> int:
+    counter += 1
+    return counter
+
+function touch() -> bool:
+    print("touched")
+    return true
+
+function show(a: int, b: int, c: int):
+    print(a, b, c)
+
+struct Box:
+    items: [int; 3]
+
+function main():
+    show(next_value(), next_value(), next_value())
+    print(counter + next_value())
+    if false and touch():
+        pass
+    if true or touch():
+        print("short circuit")
+    a = Box(items = [1, 2, 3])
+    b = a
+    b.items[0] += next_value()
+    print(a.items[0], b.items[0])
+    grid = [[0; 3]; 2]
+    grid[1][2] = 5
+    print(grid[1][2], grid[0][2], len(grid))
+    print("Привет??!", "tab\there", "q\"uote")

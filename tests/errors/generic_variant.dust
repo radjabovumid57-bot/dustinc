@@ -1,0 +1,7 @@
+# cannot infer the type arguments of 'Option'
+enum Option<T>:
+    Some(value: T)
+    Nothing
+
+function main():
+    x = Option.Nothing

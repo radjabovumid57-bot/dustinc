@@ -1,0 +1,98 @@
+struct Team:
+    name: str
+    scores: List<int>
+
+enum Message:
+    Data(items: List<int>)
+    Empty
+
+function total(data: List<int>) -> int:
+    sum = 0
+    for i in 0..len(data):
+        sum += data[i]
+    return sum
+
+function fill(inout data: List<int>, n: int):
+    for i in 0..n:
+        data.push(i)
+
+function consume(take data: List<int>) -> int:
+    return total(data)
+
+function make(n: int) -> List<int>:
+    out: List<int> = List()
+    fill(inout out, n)
+    return out
+
+function early(n: int) -> int:
+    a = make(3)
+    for i in 0..10:
+        b = make(i)
+        if i == n:
+            return total(a) + total(b)
+        if i % 2 == 0:
+            continue
+        if i > 6:
+            break
+    return 0
+
+function wrap(take data: List<int>) -> Message:
+    return Message.Data(data)
+
+function show(m: Message):
+    match m:
+        case Data(items):
+            print("data", total(items))
+        case Empty:
+            print("empty")
+
+function main():
+    data: List<int> = List()
+    fill(inout data, 5)
+    print(len(data), total(data))
+    data[0] = 100
+    data[1] += 7
+    print(data[0], data[1], data.pop(), len(data))
+
+    copy = data.clone()
+    copy.push(1000)
+    print(total(data), total(copy))
+
+    moved = data
+    print(consume(take moved), consume(make(4)))
+    data = [1, 2]
+    data = make(2)
+    print(total(data))
+
+    print(early(2), early(9), total(make(100)))
+
+    team = Team(name = "red", scores = [3, 4])
+    team.scores.push(5)
+    team.scores = [6]
+    team.scores.push(7)
+    other = team.clone()
+    teams: List<Team> = List()
+    teams.push(team)
+    teams.push(other)
+    teams[1].scores.push(8)
+    print(total(teams[0].scores), total(teams[1].scores), teams[0].name)
+    last = teams.pop()
+    print(last.name, len(teams), len(last.scores))
+
+    grid: List<List<int>> = [[1], [2, 3]]
+    grid.push(make(3))
+    grid[0].push(9)
+    grid[1] = [40]
+    deep = grid.clone()
+    deep[0][0] = 77
+    print(grid[0][0], deep[0][0], len(grid[2]), total(grid[1]))
+
+    show(wrap(make(4)))
+    show(Message.Empty)
+    fixed = [make(1), make(2)]
+    fixed[0] = make(5)
+    print(total(fixed[0]), total(fixed[1]))
+    n = 0
+    while total(make(n)) < 3:
+        n += 1
+    print(n)

@@ -1,0 +1,67 @@
+# Adapted from tests/run/channels.dust: threads talk through channels;
+# every copy of a handle is the same channel.
+class Job:
+    name: str
+    numbers: List<int>
+
+# Takes jobs until the channel is closed, answering each one.
+function worker(jobs: Channel<Job>, results: Channel<int>) -> int:
+    done = 0
+    job = Job(name = "", numbers = List())
+    while jobs.receive(inout job):
+        total = 0
+        for i in 0..len(job.numbers):
+            total += job.numbers[i]
+        results.send(total)
+        done += 1
+    return done
+
+function produce(out: Channel<str>, count: int):
+    for i in 0..count:
+        out.send("item " + str(i))
+    out.close()
+
+class Box:
+    inbox: Channel<int>
+
+function main():
+    jobs: Channel<Job> = Channel()
+    results: Channel<int> = Channel()
+    workers: List<Task<int>> = List()
+    for i in 0..4:
+        workers.push(spawn worker(jobs, results))
+    for i in 0..100:
+        jobs.send(Job(name = "job" + str(i), numbers = [i, i, i]))
+    total = 0
+    answer = 0
+    for i in 0..100:
+        if results.receive(inout answer):
+            total += answer
+    jobs.close()
+    handled = 0
+    while len(workers) > 0:
+        task = workers.pop()
+        handled += task.join()
+    print(total, handled)
+
+    lines: Channel<str> = Channel()
+    producer = spawn produce(lines, 3)
+    text = ""
+    while lines.receive(inout text):
+        print(text)
+    print(lines.receive(inout text), text)
+    lines.close()                       # closing twice is harmless
+    producer.join()
+
+    # One channel through a struct; what is never received is freed.
+    box = Box(inbox = Channel())
+    other = box.inbox
+    other.send(7)
+    other.send(8)
+    value = 0
+    if box.inbox.receive(inout value):
+        print(value)
+
+    kept: Channel<List<str>> = Channel()
+    for i in 0..3:
+        kept.send(["never " + str(i)])

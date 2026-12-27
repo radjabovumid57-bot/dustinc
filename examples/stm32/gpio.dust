@@ -1,0 +1,21 @@
+# Pins of port C; the Discovery board has LEDs on 8 (blue) and 9 (green).
+import clock
+import mmio
+
+constant GPIOC_CRH = 0x40011004
+constant GPIOC_ODR = 0x4001100C
+constant GPIOC_BSRR = 0x40011010     # writing a bit changes one pin only
+
+constant BLUE = 8
+constant GREEN = 9
+
+function init():
+    clock.enable(0x10)
+    mmio.change(GPIOC_CRH, 0xFF, 0x22)    # both pins are outputs
+
+function set(pin: int, on: bool):
+    bit: u32 = 1 << u32(pin)
+    if on:
+        mmio.write(GPIOC_BSRR, bit)
+    else:
+        mmio.write(GPIOC_BSRR, bit << 16)

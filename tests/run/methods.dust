@@ -1,0 +1,45 @@
+struct Counter:
+    value: int
+    step: int
+
+    function get(self) -> int:
+        return self.value
+
+    function tick(inout self):
+        self.value += self.step
+
+    function twice(inout self):
+        self.tick()
+        self.tick()
+
+function bump(inout x: int):
+    x += 1
+
+function swap(inout a: int, inout b: int):
+    t = a
+    a = b
+    b = t
+
+function fill(inout data: [u8; 4]):
+    for i in 0..len(data):
+        data[i] = u8(i * 10)
+
+function main():
+    c = Counter(value = 0, step = 5)
+    c.twice()
+    print(c.get())
+    many = [c; 2]
+    many[1].tick()
+    print(many[0].get(), many[1].get())
+    n = 1
+    bump(inout n)
+    m = 9
+    swap(inout n, inout m)
+    print(n, m)
+    data: [u8; 4] = [0; 4]
+    fill(inout data)
+    bump_byte = data[3]
+    print(data[1], bump_byte)
+    for i in 0..2:
+        i: str = "shadow"
+        print(i)

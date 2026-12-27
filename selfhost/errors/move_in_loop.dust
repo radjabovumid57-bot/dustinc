@@ -1,0 +1,5 @@
+function main():
+    a: List<int> = List()
+    for i in 0..3:
+        b = a
+        print(len(b))

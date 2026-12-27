@@ -1,0 +1,8 @@
+# does not handle 'B'
+enum E:
+    A
+    B(x: int)
+e = E.A
+match e:
+    case A:
+        pass

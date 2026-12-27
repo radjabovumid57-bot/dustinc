@@ -1,0 +1,11 @@
+# cannot change or move 'a' while it is borrowed
+function grow(inout x: List<int>) -> int:
+    x.push(1)
+    return 1
+
+function f(x: List<int>, n: int):
+    pass
+
+function main():
+    a: List<int> = [1]
+    f(a, grow(inout a))

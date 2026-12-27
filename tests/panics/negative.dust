@@ -1,0 +1,4 @@
+# array index out of bounds
+a = [1, 2]
+i = -1
+a[i] = 0

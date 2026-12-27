@@ -1,0 +1,6 @@
+# undefined name 'x' (top-level variables are visible in functions only if their value is a literal)
+function main():
+    a: List<int> = [1, 2, 3]
+    for x in a:
+        pass
+    print(x)

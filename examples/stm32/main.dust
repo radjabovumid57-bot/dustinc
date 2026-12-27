@@ -1,0 +1,86 @@
+# A command line on the serial port of an STM32F100.
+#   python tools/stm32.py run
+import clock
+import gpio
+import mmio
+import timer
+import uart
+
+extern "board.h":
+    function board_exit()
+
+extern "heap.h":
+    function heap_used() -> i64
+    function heap_size() -> i64
+
+function used() -> int:
+    unsafe:
+        return heap_used()
+
+# Makes and throws away many strings; the memory must all come back.
+function stress():
+    before = used()
+    for round in 0..50:
+        words: List<str> = List()
+        for i in 0..10:
+            words.push("w" + str(i))
+    after = used()
+    uart.say("stress: before " + str(before) + ", after " + str(after) + "\n")
+
+function run(line: str):
+    if line == "help":
+        uart.say("help echo led uptime sleep mem stress crash fault off\n")
+    elif len(line) > 5 and line.slice(0, 5) == "echo ":
+        uart.say(line.slice(5, len(line)) + "\n")
+    elif line == "led on" or line == "led off":
+        gpio.set(gpio.GREEN, line == "led on")
+        uart.say("ok\n")
+    elif line == "uptime":
+        uart.say("uptime: " + str(timer.ticks / timer.RATE) + " s\n")
+    elif line == "sleep":
+        start = timer.ticks
+        timer.sleep(500)
+        uart.say("slept " + str(timer.ticks - start) + " ticks\n")
+    elif line == "mem":
+        total = 0
+        unsafe:
+            total = heap_size()
+        uart.say("memory: " + str(used()) + " of " + str(total) + " bytes used\n")
+    elif line == "stress":
+        stress()
+    elif line == "crash":
+        zero = 0
+        uart.say(str(len(line) / zero))       # the check stops the program
+    elif line == "fault":
+        uart.say(str(mmio.read(0xF0000000)))  # nothing is there
+    elif line == "off":
+        uart.say("bye\n")
+        unsafe:
+            board_exit()
+    elif len(line) > 0:
+        uart.say("unknown command, try help\n")
+
+function main():
+    clock.init()
+    gpio.init()
+    uart.init()
+    timer.init()
+    gpio.set(gpio.BLUE, true)
+    uart.say("dustinc on STM32\n> ")
+    line = ""
+    while true:
+        key = uart.read()
+        if key == 13 or key == 10:
+            uart.say("\n")
+            run(line)
+            line = ""
+            uart.say("> ")
+        elif key == 8 or key == 127:
+            if len(line) > 0:
+                line = line.slice(0, len(line) - 1)
+                uart.put(8)
+                uart.put(32)
+                uart.put(8)
+        elif len(line) < 48 and key >= 32:
+            line += chr(key)
+            uart.put(key)

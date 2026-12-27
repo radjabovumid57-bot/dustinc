@@ -1,0 +1,11 @@
+# cannot change or move 'self' while a 'for' loop is going through it
+class C:
+    l: List<int>
+
+    function go():
+        for x in self.l:
+            self.l.push(x)
+
+function main():
+    c = C(l = [1])
+    c.go()

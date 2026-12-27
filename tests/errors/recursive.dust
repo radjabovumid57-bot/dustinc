@@ -1,0 +1,3 @@
+# contains itself
+struct A:
+    next: A

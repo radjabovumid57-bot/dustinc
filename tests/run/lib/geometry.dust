@@ -1,0 +1,16 @@
+constant SIDES = 4
+name = "geometry"
+
+struct Point:
+    x: int
+    y: int
+
+    function sum(self) -> int:
+        return self.x + self.y
+
+enum Kind:
+    Flat
+    Solid(depth: int)
+
+function origin() -> Point:
+    return Point(x = 0, y = 0)

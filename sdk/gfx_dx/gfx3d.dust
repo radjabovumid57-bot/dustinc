@@ -1,0 +1,112 @@
+# 3D drawing in a gfx window. Build with --sdk sdk/gfx_dx.
+# x points right, y up and z towards the viewer. Angles are in radians, colours
+# from 0 to 1. A model is a number; 0 means there is none.
+import std.math
+
+extern "gfx.h":
+    function gfx3d_vertex(x: f64, y: f64, z: f64, nx: f64, ny: f64, nz: f64, r: f64, g: f64, b: f64)
+    function gfx3d_triangle(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64, cx: f64, cy: f64, cz: f64, r: f64, g: f64, b: f64)
+    function gfx3d_mesh() -> u32
+    function gfx3d_load(path: str, r: f64, g: f64, b: f64) -> u32
+    function gfx3d_size(model: u32) -> i32
+    function gfx3d_camera(x: f64, y: f64, z: f64, at_x: f64, at_y: f64, at_z: f64)
+    function gfx3d_lens(degrees: f64)
+    function gfx3d_light(x: f64, y: f64, z: f64, ambient: f64)
+    function gfx3d_draw(model: u32, x: f64, y: f64, z: f64, turn_x: f64, turn_y: f64, turn_z: f64, scale: f64)
+
+# Where the viewer is and what they look at.
+function camera(x: f64, y: f64, z: f64, at_x: f64, at_y: f64, at_z: f64):
+    unsafe:
+        gfx3d_camera(x, y, z, at_x, at_y, at_z)
+
+# The vertical angle of view in degrees; 60 at first.
+function lens(degrees: f64):
+    unsafe:
+        gfx3d_lens(degrees)
+
+# The direction towards the light, and how bright the unlit side is (0 to 1).
+function light(x: f64, y: f64, z: f64, ambient: f64):
+    unsafe:
+        gfx3d_light(x, y, z, ambient)
+
+# A corner with its normal; three make a triangle, mesh() keeps them.
+function vertex(x: f64, y: f64, z: f64, nx: f64, ny: f64, nz: f64, r: f64, g: f64, b: f64):
+    unsafe:
+        gfx3d_vertex(x, y, z, nx, ny, nz, r, g, b)
+
+# Corners counter-clockwise as seen from outside.
+function triangle(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64, cx: f64, cy: f64, cz: f64, r: f64, g: f64, b: f64):
+    unsafe:
+        gfx3d_triangle(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b)
+
+# The triangles given since the last model become a new one.
+function mesh() -> u32:
+    unsafe:
+        return gfx3d_mesh()
+
+# A Wavefront .obj file, painted one colour; 0 if it cannot be read.
+function load(path: str, r: f64, g: f64, b: f64) -> u32:
+    unsafe:
+        return gfx3d_load(path, r, g, b)
+
+# How many triangles a model has.
+function size(model: u32) -> int:
+    unsafe:
+        return int(gfx3d_size(model))
+
+# Draws a model: moved to (x, y, z), turned and scaled.
+function draw_turned(model: u32, x: f64, y: f64, z: f64, turn_x: f64, turn_y: f64, turn_z: f64, scale: f64):
+    unsafe:
+        gfx3d_draw(model, x, y, z, turn_x, turn_y, turn_z, scale)
+
+function draw(model: u32, x: f64, y: f64, z: f64):
+    draw_turned(model, x, y, z, 0.0, 0.0, 0.0, 1.0)
+
+# A cube with sides of 1 around (0, 0, 0).
+function cube(r: f64, g: f64, b: f64) -> u32:
+    h = 0.5
+    # front, back, right, left, top, bottom
+    triangle(-h, -h, h, h, -h, h, h, h, h, r, g, b)
+    triangle(-h, -h, h, h, h, h, -h, h, h, r, g, b)
+    triangle(h, -h, -h, -h, -h, -h, -h, h, -h, r, g, b)
+    triangle(h, -h, -h, -h, h, -h, h, h, -h, r, g, b)
+    triangle(h, -h, h, h, -h, -h, h, h, -h, r, g, b)
+    triangle(h, -h, h, h, h, -h, h, h, h, r, g, b)
+    triangle(-h, -h, -h, -h, -h, h, -h, h, h, r, g, b)
+    triangle(-h, -h, -h, -h, h, h, -h, h, -h, r, g, b)
+    triangle(-h, h, h, h, h, h, h, h, -h, r, g, b)
+    triangle(-h, h, h, h, h, -h, -h, h, -h, r, g, b)
+    triangle(-h, -h, -h, h, -h, -h, h, -h, h, r, g, b)
+    triangle(-h, -h, -h, h, -h, h, -h, -h, h, r, g, b)
+    return mesh()
+
+# A flat square floor of the given side at height 0.
+function floor(side: f64, r: f64, g: f64, b: f64) -> u32:
+    h = side / 2.0
+    triangle(-h, 0.0, h, h, 0.0, h, h, 0.0, -h, r, g, b)
+    triangle(-h, 0.0, h, h, 0.0, -h, -h, 0.0, -h, r, g, b)
+    return mesh()
+
+# A corner of a ball of radius 0.5: its normal points away from the middle.
+function on_ball(across: f64, up: f64, r: f64, g: f64, b: f64):
+    x = math.cos(up) * math.sin(across)
+    y = math.sin(up)
+    z = math.cos(up) * math.cos(across)
+    vertex(x * 0.5, y * 0.5, z * 0.5, x, y, z, r, g, b)
+
+# A smooth ball of diameter 1; detail is the number of rings, 16 looks round.
+function ball(detail: int, r: f64, g: f64, b: f64) -> u32:
+    step = math.PI / f64(detail)
+    for ring in 0..detail:
+        low = -math.PI / 2.0 + f64(ring) * step
+        high = low + step
+        for part in 0..detail * 2:
+            left = f64(part) * step
+            right = left + step
+            on_ball(left, low, r, g, b)
+            on_ball(right, low, r, g, b)
+            on_ball(right, high, r, g, b)
+            on_ball(left, low, r, g, b)
+            on_ball(right, high, r, g, b)
+            on_ball(left, high, r, g, b)
+    return mesh()

@@ -1,0 +1,3 @@
+# undefined name 'total'
+function main():
+    total = total + 1

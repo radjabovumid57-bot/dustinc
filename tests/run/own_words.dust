@@ -1,0 +1,19 @@
+# A local or a parameter may have the name of a function.
+function size(width: int) -> int:
+    return width * 2
+
+function area(size: int) -> int:
+    return size * size
+
+struct Box:
+    side: int
+
+    function grown(area: int) -> int:
+        return self.side + area
+
+function main():
+    area = size(4)
+    print(area)
+    for size in 0..3:
+        print(size)
+    print(Box(side = 1).grown(10))

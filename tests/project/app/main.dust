@@ -1,0 +1,4 @@
+import shapes
+
+function main():
+    print(shapes.area(3, 4))

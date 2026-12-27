@@ -1,0 +1,3 @@
+# read-only
+import lib.data
+data.x = 2

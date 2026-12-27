@@ -1,0 +1,9 @@
+struct Point:
+    x: int
+
+    function bad(self):
+        self.x = 5
+
+function main():
+    p = Point(x = 1)
+    p.bad()

@@ -1,0 +1,6 @@
+# is used after it was moved
+function main():
+    c: Channel<List<int>> = Channel()
+    data: List<int> = [1]
+    c.send(data)
+    print(len(data))

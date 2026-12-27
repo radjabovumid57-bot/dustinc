@@ -1,0 +1,7 @@
+# cannot modify parameter 't'
+class C:
+    v: int
+    function bump():
+        self.v += 1
+function f(t: C):
+    t.bump()

@@ -1,0 +1,3 @@
+function main():
+    x = 65
+    print(chr(x))

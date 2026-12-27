@@ -1,0 +1,3 @@
+# only allowed in 'unsafe:'
+function main():
+    asm("nop")

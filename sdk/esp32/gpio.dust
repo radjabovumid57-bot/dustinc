@@ -1,0 +1,22 @@
+# ESP32 gpio. Build with tools/esp32.py.
+extern "dust_hal.h":
+    function hal_gpio_output(pin: i32) -> i32
+    function hal_gpio_input(pin: i32, pull_up: i32) -> i32
+    function hal_gpio_write(pin: i32, level: i32) -> i32
+    function hal_gpio_read(pin: i32) -> i32
+
+function output(pin: i32) -> i32:
+    unsafe:
+        return hal_gpio_output(pin)
+
+function input(pin: i32, pull_up: i32) -> i32:
+    unsafe:
+        return hal_gpio_input(pin, pull_up)
+
+function write(pin: i32, level: i32) -> i32:
+    unsafe:
+        return hal_gpio_write(pin, level)
+
+function read(pin: i32) -> i32:
+    unsafe:
+        return hal_gpio_read(pin)

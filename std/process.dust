@@ -1,0 +1,19 @@
+# Command-line arguments, the running program's own path, and child processes.
+import std.core
+
+function args() -> List<str>:
+    result: List<str> = []
+    for i in 0..__args_count():
+        result.push(__arg_at(i))
+    return result
+
+function exe_path() -> str:
+    return __exe_path()
+
+function exists(path: str) -> bool:
+    return __path_exists(path)
+
+# Runs a program, waits for it, and gives back its exit code. 127 if there was
+# nothing to run (an empty list) or the program could not be started.
+function run(args: List<str>) -> int:
+    return __run_process(args)

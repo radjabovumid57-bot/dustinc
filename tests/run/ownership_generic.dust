@@ -1,0 +1,62 @@
+enum Option<T>:
+    Some(value: T)
+    Nothing
+
+class Stack<T>:
+    items: List<T>
+
+    function push(take item: T):
+        self.items.push(item)
+
+    function pop() -> Option<T>:
+        if len(self.items) == 0:
+            return Option.Nothing
+        return Option.Some(self.items.pop())
+
+    function snapshot() -> List<T>:
+        return self.items.clone()
+
+function make() -> List<int>:
+    return [1, 2, 3]
+
+function direct() -> List<int>:
+    for i in 0..3:
+        x = make()
+        match Option.Some(make()):
+            case Some(v):
+                if len(v) > 0:
+                    return make()
+            case Nothing:
+                break
+    return x_or()
+
+function x_or() -> List<int>:
+    return List()
+
+function pass_through(take a: List<int>) -> List<int>:
+    return a
+
+function main():
+    s: Stack<List<int>> = Stack(items = List())
+    a = make()
+    s.push(take a)
+    s.push(make())
+    print(len(s.snapshot()))
+    match s.pop():
+        case Some(v):
+            print(len(v))
+        case Nothing:
+            pass
+    q = direct()
+    q = q
+    q.push(q.pop())
+    q = pass_through(take q)
+    pair = [make(), make()]
+    pair[0] = pair[1].clone()
+    for i in 0..5:
+        t = make()
+        if i < 2 or len(make()) == 0:
+            continue
+        if i == 3 and len(make()) == 3:
+            break
+    print(len(q), len(pair[0]), len(make()))

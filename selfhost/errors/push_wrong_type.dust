@@ -1,0 +1,3 @@
+function main():
+    a: List<int> = List()
+    a.push("x")

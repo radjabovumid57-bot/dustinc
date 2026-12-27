@@ -1,0 +1,4 @@
+function main():
+    a = 5.0
+    b = 2.0
+    print(a % b)

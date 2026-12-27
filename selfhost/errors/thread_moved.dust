@@ -1,0 +1,8 @@
+# is used after it was moved
+function size(take data: List<int>) -> int:
+    return len(data)
+
+function main():
+    data: List<int> = [1]
+    t = spawn size(take data)
+    print(len(data))

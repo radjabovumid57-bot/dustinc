@@ -1,0 +1,7 @@
+# cannot change or move 'a' while it is borrowed
+function f(inout x: List<int>, y: List<int>):
+    x.push(y[0])
+
+function main():
+    a: List<int> = [1]
+    f(inout a, a)

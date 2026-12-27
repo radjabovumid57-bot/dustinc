@@ -1,0 +1,3 @@
+# cannot move 'x': it is only borrowed
+function f(x: List<int>) -> List<int>:
+    return x

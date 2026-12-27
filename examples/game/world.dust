@@ -1,0 +1,79 @@
+# The rules of the game, without any drawing.
+constant PLAYER_Y = -0.8
+constant REACH = 0.14
+constant FIREFLY = 0
+constant DROP = 1
+
+struct Thing:
+    x: f64
+    y: f64
+    speed: f64
+    kind: int
+
+class World:
+    things: List<Thing>
+    player: f64
+    score: int
+    lives: int
+    wait: f64
+    seed: u64
+
+    # A number from 0 up to 1.
+    function random() -> f64:
+        self.seed = self.seed * 6364136223846793005 + 1442695040888963407
+        return f64(self.seed >> 33) / 2147483648.0
+
+    function over() -> bool:
+        return self.lives <= 0
+
+    function steer(x: f64):
+        self.player = x
+        if self.player < -0.9:
+            self.player = -0.9
+        if self.player > 0.9:
+            self.player = 0.9
+
+    function add(x: f64, y: f64, speed: f64, kind: int):
+        self.things.push(Thing(x = x, y = y, speed = speed, kind = kind))
+
+    # Moves everything forward by dt seconds.
+    function step(dt: f64):
+        if self.lives <= 0:
+            return
+        self.wait -= dt
+        if self.wait <= 0.0:
+            self.spawn()
+        i = 0
+        while i < len(self.things):
+            self.things[i].y -= self.things[i].speed * dt
+            thing = self.things[i]
+            across = thing.x - self.player
+            up = thing.y - PLAYER_Y
+            caught = across * across + up * up < REACH * REACH
+            if caught:
+                if thing.kind == FIREFLY:
+                    self.score += 1
+                else:
+                    self.lives -= 1
+            if caught or thing.y < -1.1:
+                last = self.things.pop()
+                if i < len(self.things):
+                    self.things[i] = last
+            else:
+                i += 1
+
+    # A new thing above the screen; they come faster as the score grows.
+    function spawn():
+        hurry = f64(self.score) * 0.01
+        if hurry > 0.5:
+            hurry = 0.5
+        self.wait = 0.8 - hurry
+        kind = FIREFLY
+        if self.random() < 0.35:
+            kind = DROP
+        x = self.random() * 1.8 - 0.9
+        speed = 0.45 + self.random() * 0.3 + hurry
+        self.add(x, 1.1, speed, kind)
+
+function new(seed: u64) -> World:
+    return World(things = List(), player = 0.0, score = 0, lives = 3, wait = 0.5, seed = seed)

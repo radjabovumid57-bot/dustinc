@@ -1,0 +1,6 @@
+# keep the Task in a variable
+function work():
+    pass
+
+function main():
+    spawn work()

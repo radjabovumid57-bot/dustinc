@@ -1,0 +1,3 @@
+# cannot modify parameter 'x'
+function f(x: List<int>):
+    x.push(1)

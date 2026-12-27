@@ -1,0 +1,12 @@
+enum E:
+    A(x: int)
+    B(x: int, l: List<int>)
+    C
+
+function main():
+    e = E.C
+    match e:
+        case A(x):
+            x = 2
+        case _:
+            pass

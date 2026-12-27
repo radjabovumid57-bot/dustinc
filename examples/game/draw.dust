@@ -1,0 +1,63 @@
+# Everything the game shows. The pictures are letters: see gfx.texture.
+import gfx
+import world
+
+struct Pictures:
+    jar: u32
+    firefly: u32
+    drop: u32
+    heart: u32
+    digits: List<u32>
+
+function load() -> Pictures:
+    jar = "..nnnnnn..." + "..nnnnnn..." + "...c...c..." + "..c.....c.." + ".c.w.....c." + ".c.w..y..c." + ".c.......c." + ".c..y....c." + ".c.....y.c." + "..c.....c.." + "...ccccc..."
+    firefly = "..ww.ww.." + ".wccwccw." + "..wwkww.." + "....k...." + "...yyy..." + "..yyyyy.." + "..yyyyy.." + "...yyy..." + "........."
+    drop = "...b..." + "...b..." + "..bbb.." + "..bbb.." + ".bbbbb." + ".bwbbb." + ".bwbbb." + "..bbb.."
+    heart = ".rr.rr." + "rwrrrrr" + "rrrrrrr" + ".rrrrr." + "..rrr.." + "...r..."
+    shapes = ["wwww.ww.ww.wwww", ".w.ww..w..w.www", "www..wwwww..www", "www..wwww..wwww", "w.ww.wwww..w..w", "wwww..www..wwww", "wwww..wwww.wwww", "www..w..w..w..w", "wwww.wwwww.wwww", "wwww.wwww..wwww"]
+    digits: List<u32> = List()
+    for i in 0..10:
+        digits.push(gfx.texture(shapes[i], 3, 5))
+    return Pictures(jar = gfx.texture(jar, 11, 11), firefly = gfx.texture(firefly, 9, 9), drop = gfx.texture(drop, 7, 8), heart = gfx.texture(heart, 7, 6), digits = digits)
+
+function number(pictures: Pictures, value: int, x: f64, y: f64):
+    rest = value
+    count = 1
+    while rest >= 10:
+        rest /= 10
+        count += 1
+    rest = value
+    for i in 0..count:
+        place = f64(count - 1 - i)
+        gfx.sprite(pictures.digits[rest % 10], x + place * 0.08, y, 0.06, 0.1)
+        rest /= 10
+
+# A line of text in the middle of the 600 pixels wide window.
+function centred(line: str, y: f64, size: int):
+    x = -f64(gfx.text_width(line, size)) / 600.0
+    gfx.text(line, x, y, size, 1.0, 0.95, 0.7)
+
+function frame(pictures: Pictures, state: world.World):
+    gfx.clear(0.05, 0.06, 0.14)
+    # the ground
+    gfx.vertex(-1.0, -0.9, 0.10, 0.22, 0.14)
+    gfx.vertex(1.0, -0.9, 0.10, 0.22, 0.14)
+    gfx.vertex(1.0, -1.0, 0.04, 0.10, 0.07)
+    gfx.vertex(-1.0, -0.9, 0.10, 0.22, 0.14)
+    gfx.vertex(1.0, -1.0, 0.04, 0.10, 0.07)
+    gfx.vertex(-1.0, -1.0, 0.04, 0.10, 0.07)
+    gfx.draw()
+    for i in 0..len(state.things):
+        thing = state.things[i]
+        if thing.kind == world.FIREFLY:
+            gfx.sprite(pictures.firefly, thing.x, thing.y, 0.13, 0.13)
+        else:
+            gfx.sprite(pictures.drop, thing.x, thing.y, 0.09, 0.11)
+    gfx.sprite(pictures.jar, state.player, world.PLAYER_Y, 0.22, 0.22)
+    number(pictures, state.score, -0.92, 0.9)
+    for i in 0..state.lives:
+        gfx.sprite(pictures.heart, 0.9 - f64(i) * 0.1, 0.9, 0.08, 0.07)
+    if state.over():
+        centred("Игра окончена", 0.2, 40)
+        centred("Счёт: " + str(state.score), 0.02, 28)
+        centred("Нажмите, чтобы начать заново", -0.14, 20)

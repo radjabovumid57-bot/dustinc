@@ -1,0 +1,2 @@
+# cannot have top-level code
+import lib.code

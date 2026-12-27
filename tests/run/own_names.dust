@@ -1,0 +1,6 @@
+function input(x: int) -> int:
+    return x + 1
+
+function main():
+    hash = input(1)
+    print(hash)

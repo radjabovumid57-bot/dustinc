@@ -1,0 +1,8 @@
+# must be 'take'
+function size(data: List<int>) -> int:
+    return len(data)
+
+function main():
+    data: List<int> = [1]
+    t = spawn size(data)
+    print(t.join())

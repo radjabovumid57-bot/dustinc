@@ -1,0 +1,10 @@
+# already handled
+enum E:
+    A
+    B(x: int)
+e = E.A
+match e:
+    case A:
+        pass
+    case A:
+        pass

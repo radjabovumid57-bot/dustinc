@@ -1,0 +1,15 @@
+import shapes
+
+struct Canvas:
+    total: float
+    count: int
+
+    function add(inout self, s: shapes.Shape):
+        self.total += shapes.area(s)
+        self.count += 1
+
+function main():
+    canvas = Canvas(total = 0.0, count = 0)
+    canvas.add(shapes.Shape.Circle(1.0))
+    canvas.add(shapes.Shape.Rect(2.0, 3.0))
+    print("shapes:", canvas.count, "area:", canvas.total)

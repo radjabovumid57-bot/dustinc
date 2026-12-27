@@ -1,0 +1,14 @@
+# The ownership checks of different functions are all reported.
+function one():
+    a: List<int> = [1]
+    b = a
+    print(len(a))
+
+function two():
+    c: List<int> = [2]
+    d = c
+    print(len(c))
+
+function main():
+    one()
+    two()

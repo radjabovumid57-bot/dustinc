@@ -1,0 +1,4 @@
+# undefined name 'inner'
+if true:
+    inner = 1
+print(inner)

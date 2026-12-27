@@ -1,0 +1,12 @@
+several.dust:6:9: error: undefined name 'missing' (top-level variables are visible in functions only if their value is a literal)
+several.dust:9:14: error: expected i64, found str
+several.dust:13:9: error: 'break' and 'continue' only work in a loop
+several.dust:15:13: error: unknown function 'nothing'
+several.dust:17:9: error: cannot assign to 'i': it is a loop variable
+several.dust:18:38: error: undefined name 'unknown_name' (top-level variables are visible in functions only if their value is a literal)
+several.dust:20:6: error: P has no field 'y'
+several.dust:23:10: error: function 'third' does not return a value on every path
+several.dust:24:21: error: expected i64, found str
+several.dust:27:16: error: expected str, found i64 (while checking identity<str>)
+several.dust:33:17: error: expected bool, found i64
+11 errors

@@ -1,0 +1,22 @@
+# A turning triangle. Escape or the close button ends it.
+#   dustinc run examples/gfx/triangle.dust --sdk sdk/gfx
+import gfx
+import std.math
+
+function corner(angle: f64, r: f64, g: f64, b: f64):
+    gfx.vertex(0.8 * math.cos(angle), 0.8 * math.sin(angle), r, g, b)
+
+function main():
+    if not gfx.open("dustinc", 640, 640):
+        print("cannot open an OpenGL 3.3 window")
+        return
+    while gfx.poll() and not gfx.key(gfx.ESCAPE):
+        angle = gfx.time()
+        third = math.PI * 2.0 / 3.0
+        gfx.clear(0.08, 0.09, 0.12)
+        corner(angle, 1.0, 0.2, 0.2)
+        corner(angle + third, 0.2, 1.0, 0.2)
+        corner(angle + third * 2.0, 0.2, 0.4, 1.0)
+        gfx.draw()
+        gfx.present()
+    gfx.close()

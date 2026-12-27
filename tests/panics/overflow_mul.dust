@@ -1,0 +1,4 @@
+# integer overflow
+function main():
+    x = 4000000000
+    print(x * x)

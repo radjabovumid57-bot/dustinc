@@ -1,0 +1,23 @@
+# Lists the devices on I2C: SDA = GPIO8, SCL = GPIO9.
+import i2c
+import time
+
+function scan() -> List<i32>:
+    found: List<i32> = List()
+    for i in 8..120:
+        address = i32(i)
+        if i2c.probe(address) == 0:
+            found.push(address)
+    return found
+
+function main():
+    error = i2c.open(8, 9, 100000)
+    if error != 0:
+        print("i2c error", error)
+        return
+    while true:
+        found = scan()
+        print("devices:", len(found))
+        for i in 0..len(found):
+            print("  address", found[i])
+        time.sleep_ms(2000)

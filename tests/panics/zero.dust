@@ -1,0 +1,3 @@
+# division by zero
+d = 0
+print(10 / d)

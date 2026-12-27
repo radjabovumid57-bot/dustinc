@@ -1,0 +1,94 @@
+struct Item:
+    name: str
+    tags: List<str>
+
+struct Box:
+    items: List<Item>
+
+function make(n: int) -> List<int>:
+    out: List<int> = List()
+    for i in 0..n:
+        out.push(i * i)
+    return out
+
+function sum(values: List<int>) -> int:
+    total = 0
+    for value in values:
+        total += value
+    return total
+
+function first_long(words: List<str>) -> str:
+    for word in words:
+        if len(word) > 3:
+            return word.clone()
+    return "none"
+
+function main():
+    numbers = make(5)
+    for n in numbers:
+        print(n)
+    print("sum", sum(numbers), sum(make(10)))
+
+    # a list that only the loop holds
+    for n in make(3):
+        print("made", n)
+
+    words: List<str> = List()
+    words.push("a")
+    words.push("bb" + "cc")
+    words.push("привет")
+    joined = ""
+    for word in words:
+        joined += word + ";"
+    print(joined, first_long(words))
+
+    # elements that own memory are looked at, not copied
+    tags: List<str> = ["x", "y"]
+    box = Box(items = List())
+    box.items.push(Item(name = "pen" + "cil", tags = tags))
+    box.items.push(Item(name = "cup", tags = List()))
+    for item in box.items:
+        for tag in item.tags:
+            print(item.name, tag)
+        print(item.name, len(item.tags))
+        kept = item.name
+        other = item.tags.clone()
+        other.push("z")
+        print(kept, len(other), len(item.tags))
+
+    grid: List<List<int>> = List()
+    for y in 0..3:
+        row: List<int> = List()
+        for x in 0..3:
+            row.push(x + y)
+        grid.push(row)
+    for row in grid:
+        line = ""
+        for cell in row:
+            line += str(cell)
+        print(line)
+
+    for n in numbers:
+        if n == 1:
+            continue
+        if n > 4:
+            break
+        print("kept", n)
+
+    # after the loop, or on the way out of it, the list may be changed
+    for n in numbers:
+        if n == 4:
+            numbers.push(100)
+            break
+    print(len(numbers))
+
+    fixed: [int; 4] = [2, 3, 5, 7]
+    product = 1
+    for p in fixed:
+        product *= p
+    print(product)
+
+    empty: List<str> = List()
+    for e in empty:
+        print("never", e)
+    print("end")

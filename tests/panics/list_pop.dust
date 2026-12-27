@@ -1,0 +1,4 @@
+# pop from an empty list
+function main():
+    a: List<int> = List()
+    x = a.pop()

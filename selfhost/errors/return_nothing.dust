@@ -1,0 +1,5 @@
+function f() -> int:
+    return
+
+function main():
+    print(f())

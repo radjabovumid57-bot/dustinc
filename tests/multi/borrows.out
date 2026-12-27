@@ -1,0 +1,3 @@
+borrows.dust:5:15: error: 'a' is used after it was moved
+borrows.dust:10:15: error: 'c' is used after it was moved
+2 errors

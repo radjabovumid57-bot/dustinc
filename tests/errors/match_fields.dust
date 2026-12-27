@@ -1,0 +1,10 @@
+# has 1 field(s)
+enum E:
+    A
+    B(x: int)
+e = E.A
+match e:
+    case B:
+        pass
+    case _:
+        pass

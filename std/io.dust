@@ -1,0 +1,10 @@
+# Keyboard or piped input. input(prompt) is built in.
+import std.core
+
+# Nothing when the input has ended.
+function read_line() -> core.Option<str>:
+    ok = false
+    line = __read_line(inout ok)
+    if ok:
+        return core.Option.Some(line)
+    return core.Option.Nothing

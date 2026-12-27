@@ -1,0 +1,21 @@
+extern "port.h":
+    function port_in(port: u16) -> u8
+    function port_out(port: u16, value: u8)
+    function port_in16(port: u16) -> u16
+    function port_out16(port: u16, value: u16)
+
+function read(port: u16) -> u8:
+    unsafe:
+        return port_in(port)
+
+function read16(port: u16) -> u16:
+    unsafe:
+        return port_in16(port)
+
+function write16(port: u16, value: u16):
+    unsafe:
+        port_out16(port, value)
+
+function write(port: u16, value: u8):
+    unsafe:
+        port_out(port, value)

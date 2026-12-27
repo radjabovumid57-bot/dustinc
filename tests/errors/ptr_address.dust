@@ -1,0 +1,4 @@
+# 'address_of' is only allowed in 'unsafe:'
+function main():
+    a = 1
+    p = address_of(a)

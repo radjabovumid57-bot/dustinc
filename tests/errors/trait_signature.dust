@@ -1,0 +1,15 @@
+# method 'show' has another signature
+trait Show:
+    function show() -> str
+
+struct A:
+    x: int
+
+    function show() -> int:
+        return 1
+
+function f<T: Show>(x: T):
+    pass
+
+function main():
+    f(A(x = 1))

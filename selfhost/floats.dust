@@ -1,0 +1,75 @@
+struct Particle:
+    x: f64
+    y: float
+    dx: float
+
+struct V3:
+    x: f32
+    y: f32
+    z: f32
+
+function area(w: float, h: float) -> float:
+    return w * h
+
+function dot(a: V3, b: V3) -> f32:
+    return a.x * b.x + a.y * b.y + a.z * b.z
+
+function avg32(xs: List<f32>) -> f32:
+    total: f32 = 0.0
+    for i in 0..len(xs):
+        total = total + xs[i]
+    return total / f32(len(xs))
+
+function main():
+    a = 3.14159265
+    b = 2.0
+    print(a)
+    print(a + b)
+    print(a - b)
+    print(a * b)
+    print(a / b)
+    print(-a)
+    print(a > b)
+    print(a == a)
+    n = 5
+    print(float(n) * 2.0)
+    print(f64(n) + 0.5)
+    print(str(a))
+    print(int(9.9))
+    print(int(-9.9))
+    print(area(3.0, 4.0))
+    p = Particle(x = f64(1), y = 2.5, dx = -0.5)
+    print(p.x)
+    print(p.y)
+    print(p.dx)
+    print(1.0)
+    print(100.0)
+    fa: f32 = 1.0
+    fb: f32 = 2.5
+    print(fa)
+    print(fa + fb)
+    print(fa - fb)
+    print(fa * fb)
+    print(fa / fb)
+    print(-fa)
+    print(fa < fb)
+    fc = fa + 1.0
+    print(fc)
+    fe = 2 + fa
+    print(fe)
+    ff = fa + 2
+    print(ff)
+    print(float(fa))
+    print(f32(5))
+    print(f32(2.5))
+    print(int(fa * 10.0))
+    v = V3(x = 1.0, y = 2.0, z = 3.0)
+    w = V3(x = 4.0, y = 5.0, z = 6.0)
+    print(dot(v, w))
+    g = 3.14 + 2
+    print(g)
+    print(str(fa))
+    xs: List<f32> = [1.0, 2.0, 3.0, 4.0]
+    print(avg32(xs))
+    fy = -3.14 + 1.0
+    print(fy)

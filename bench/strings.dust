@@ -1,0 +1,9 @@
+function main():
+    total = 0
+    for round in 0..5:
+        words: List<str> = List()
+        for i in 0..200000:
+            words.push("item " + str(i + round))
+        for i in 0..len(words):
+            total += len(words[i])
+    print(total)

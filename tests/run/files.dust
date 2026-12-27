@@ -1,0 +1,18 @@
+import std.core
+import std.files
+
+function main():
+    path = "dustinc-test-файл.txt"
+    print(files.write(path, "one\nдва\n"), files.append(path, "three\n"))
+    match files.read_lines(path):
+        case Some(lines):
+            for i in 0..len(lines):
+                print(i, lines[i])
+        case Nothing:
+            print("cannot read")
+    match files.read("no-such-file"):
+        case Some(text):
+            print(text)
+        case Nothing:
+            print("missing")
+    print(files.write("no-such-dir/x", "y"))

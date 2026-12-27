@@ -1,0 +1,5 @@
+# cannot move 'row': it stays in the list, use .clone() or take elements out with pop()
+function main():
+    w: List<List<int>> = [[1], [2]]
+    for row in w:
+        other = row

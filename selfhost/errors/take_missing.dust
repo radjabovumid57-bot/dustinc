@@ -1,0 +1,6 @@
+function f(take a: List<int>):
+    pass
+
+function main():
+    a: List<int> = List()
+    f(a)

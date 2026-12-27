@@ -1,0 +1,4 @@
+# integer overflow
+function main():
+    x: i64 = -9223372036854775808
+    print(-x)

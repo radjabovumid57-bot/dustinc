@@ -1,0 +1,39 @@
+constant SIZE = 8
+
+struct User:
+    name: str
+    age: u32
+
+function make_user(name: str) -> User:
+    return User(name = name, age = 25)
+
+function fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+function sum(values: [int; SIZE]) -> int:
+    total = 0
+    for i in 0..len(values):
+        total += values[i]
+    return total
+
+function main():
+    user = make_user("Alex")
+    user.age += 1
+    print(user.name, user.age)
+
+    squares = [0; SIZE]
+    for i in 0..SIZE:
+        squares[i] = i * i
+    print("sum of squares:", sum(squares))
+    print("fib(20):", fib(20))
+
+    n = 0
+    while true:
+        n += 1
+        if n == 2:
+            continue
+        elif n > 4:
+            break
+        print("n =", n)

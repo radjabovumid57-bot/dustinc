@@ -1,0 +1,56 @@
+# "Fireflies": catch them in the jar and keep clear of the raindrops.
+# Mouse or arrow keys move the jar, Space starts again, Escape quits. On a phone
+# drag with a finger, touch to start again and use the back gesture to quit.
+#   python tools/android.py install examples/game/fireflies.dust
+#   dustinc run examples/game/fireflies.dust --sdk sdk/gfx
+import draw
+import gfx
+import sound
+import world
+
+constant LEFT = 37
+constant RIGHT = 39
+constant SPACE = 32
+
+function main():
+    if not gfx.open("Fireflies", 600, 600):
+        print("cannot open an OpenGL 3.3 window")
+        return
+    pictures = draw.load()
+    state = world.new(2026)
+    caught = sound.tone(880.0, 0.08)
+    hurt = sound.tone(180.0, 0.25)
+    before = gfx.time()
+    mouse = gfx.mouse_x()
+    held = gfx.mouse_down()
+    while gfx.poll() and not gfx.key(gfx.ESCAPE):
+        now = gfx.time()
+        dt = now - before
+        before = now
+        if dt > 0.05:              # the window was dragged or hidden
+            dt = 0.05
+        # the mouse steers only when it has moved, so the keys keep working
+        if gfx.mouse_x() != mouse:
+            mouse = gfx.mouse_x()
+            state.steer(mouse)
+        if gfx.key(LEFT):
+            state.steer(state.player - 1.4 * dt)
+        if gfx.key(RIGHT):
+            state.steer(state.player + 1.4 * dt)
+        pressed = gfx.mouse_down() and not held     # a new click or touch
+        held = gfx.mouse_down()
+        if state.over() and (gfx.key(SPACE) or pressed):
+            print("score", state.score)
+            state = world.new(u64(now * 1000.0))
+        score = state.score
+        lives = state.lives
+        state.step(dt)
+        if state.score > score:
+            sound.play(caught, 0.4)
+        if state.lives < lives:
+            sound.play(hurt, 0.5)
+        draw.frame(pictures, state)
+        gfx.present()
+    print("score", state.score)
+    sound.stop_all()
+    gfx.close()

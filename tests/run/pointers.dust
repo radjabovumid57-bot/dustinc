@@ -1,0 +1,43 @@
+struct Point:
+    x: int
+    y: int
+
+function double(p: Ptr<int>):
+    unsafe:
+        p.write(p.read() * 2)
+
+class Counter:
+    value: int
+
+    function bump():
+        unsafe:
+            double(address_of(self.value))
+
+function main():
+    a = 21
+    unsafe:
+        double(address_of(a))
+    print(a)
+
+    values = [1, 2, 3]
+    unsafe:
+        first = address_of(values[0])
+        first.offset(2).write(30)
+        print(values[2], first.offset(1).read())
+
+    point = Point(x = 1, y = 2)
+    unsafe:
+        p = address_of(point)
+        moved = p.read()
+        moved.x = 10
+        p.write(moved)
+        print(point.x, point.y, p == address_of(point), p.address() != 0)
+
+    c = Counter(value = 5)
+    c.bump()
+    print(c.value)
+
+    bits = 1.0
+    unsafe:
+        raw: Ptr<u64> = Ptr(address_of(bits).address())
+        print(raw.read())

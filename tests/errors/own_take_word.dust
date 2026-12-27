@@ -1,0 +1,7 @@
+# write 'take' before this argument
+function eat(take x: List<int>):
+    pass
+
+function main():
+    a: List<int> = [1]
+    eat(a)

@@ -1,0 +1,9 @@
+# i64 does not satisfy Show: it has no method 'show'
+trait Show:
+    function show() -> str
+
+function f<T: Show>(x: T):
+    pass
+
+function main():
+    f(1)

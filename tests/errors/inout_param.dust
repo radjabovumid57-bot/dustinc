@@ -1,0 +1,7 @@
+# cannot modify parameter 'c'
+struct C:
+    v: int
+    function t(inout self):
+        self.v += 1
+function f(c: C):
+    c.t()

@@ -1,0 +1,6 @@
+# a closure cannot keep a pointer
+function main():
+    x = 1
+    unsafe:
+        p = address_of(x)
+        f = function() -> int: p.read()

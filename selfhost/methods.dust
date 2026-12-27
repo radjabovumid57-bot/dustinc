@@ -1,0 +1,21 @@
+struct Point:
+    x: int
+    y: int
+
+    function sum(self) -> int:
+        return self.x + self.y
+
+    function scale(inout self, factor: int):
+        self.x = self.x * factor
+        self.y = self.y * factor
+
+    function add(self, other: Point) -> Point:
+        return Point(x = self.x + other.x, y = self.y + other.y)
+
+function main():
+    p = Point(x = 3, y = 4)
+    print(p.sum())
+    p.scale(2)
+    print(p.sum())
+    q = p.add(Point(x = 1, y = 1))
+    print(q.sum())

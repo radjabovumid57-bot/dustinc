@@ -1,0 +1,51 @@
+# Image files, text and sound. The window is hidden and the volume is zero.
+import gfx
+import sound
+
+# How many pixels of a row are not black.
+function lit(y: i32) -> int:
+    found = 0
+    for x in 0..128:
+        if gfx.pixel(i32(x), y) != 0:
+            found += 1
+    return found
+
+function main():
+    print(gfx.open_hidden(128, 128))
+
+    picture = gfx.image("colors.png")
+    print(picture != 0, gfx.width_of(picture), gfx.height_of(picture), gfx.image("missing.png"))
+    gfx.clear(0.0, 0.0, 0.0)
+    gfx.sprite(picture, 0.0, 0.0, 1.0, 1.0)
+    print(gfx.pixel(48, 48), gfx.pixel(80, 48), gfx.pixel(48, 80), gfx.pixel(80, 80))
+
+    gfx.clear(0.0, 0.0, 0.0)
+    gfx.text("Привет, мир", -1.0, 1.0, 20, 0.0, 1.0, 0.0)
+    wide = gfx.text_width("Привет, мир", 20)
+    print(wide > 60 and wide < 128, gfx.text_width("", 20))
+    total = 0
+    for y in 0..32:
+        total += lit(i32(y))
+    print(total > 100, lit(100))
+    # Drawn again from the cache, and more lines than the cache holds.
+    for i in 0..200:
+        gfx.text("line " + str(i), -1.0, 0.0, 16, 1.0, 1.0, 1.0)
+    gfx.text("Привет, мир", -1.0, -0.5, 20, 1.0, 1.0, 1.0)
+    print(gfx.text_width("Привет, мир", 20) == wide)
+    gfx.close()
+
+    beep = sound.load("beep.wav")
+    tone = sound.tone(440.0, 0.2)
+    print(beep, tone, sound.load("colors.png"), sound.load("missing.wav"), sound.tone(5.0, 1.0))
+    first = sound.play(beep, 0.0)
+    music = sound.play_loop(tone, 0.0)
+    print(first != 0, music != 0, sound.playing(music), sound.play(0, 0.0))
+    sound.stop(music)
+    print(sound.playing(music))
+    heard = 0
+    for i in 0..40:
+        if sound.play(tone, 0.0) != 0:
+            heard += 1
+    print(heard >= 15)              # sixteen voices; finished ones are reused
+    sound.stop_all()
+    print(sound.playing(first))

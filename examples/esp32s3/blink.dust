@@ -1,0 +1,15 @@
+# An external LED on GPIO2. (The RGB LED on many ESP32-S3 boards is addressable
+# and cannot be driven this way.)
+import gpio
+import time
+
+constant LED = 2
+
+function main():
+    gpio.output(i32(LED))
+    level: i32 = 0
+    while true:
+        level = 1 - level
+        gpio.write(i32(LED), level)
+        print("led", level)
+        time.sleep_ms(500)

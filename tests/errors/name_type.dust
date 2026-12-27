@@ -1,0 +1,9 @@
+# name 'Point' is already taken
+struct Point:
+    x: int
+
+function f(Point: int):
+    pass
+
+function main():
+    pass

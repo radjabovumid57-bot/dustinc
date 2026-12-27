@@ -1,0 +1,5 @@
+function main():
+    a: f32 = 1.0
+    b: float = 2.0
+    c = a + b
+    print(c)

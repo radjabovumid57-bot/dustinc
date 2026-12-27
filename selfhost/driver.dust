@@ -1,0 +1,131 @@
+# A standalone CLI for the self-hosted compiler: build/check/run, "-o", and
+# finding std/ by walking up from this program's own path. No project files,
+# no --sdk/--freestanding/--target/--debug/--backend: those stay with the
+# C++ dustinc for now. See docs/SELFHOST.md.
+#
+# Deliberately self-contained (no "import std.*"): std.core's generic
+# `enum Option<T>` is not yet parsed by self-host (a pre-existing gap, not
+# one this file closes - see docs/SELFHOST.md), and almost every std module
+# reaches it through std.core. Importing std.process/std.strings here would
+# make this file unable to rebuild itself with itself.
+import dustc
+
+extern "stdlib.h":
+    function exit(code: int)
+
+function usage():
+    print("dustinc-self build|check|run <file.dust> [-o output] [--cc gcc|clang]")
+    unsafe:
+        exit(2)
+
+function die(message: str):
+    print(message)
+    unsafe:
+        exit(1)
+
+function args() -> List<str>:
+    result: List<str> = []
+    for i in 0..__args_count():
+        result.push(__arg_at(i))
+    return result
+
+function dir_of(path: str) -> str:
+    last = -1
+    for i in 0..len(path):
+        if path.byte(i) == 47 or path.byte(i) == 92:
+            last = i
+    if last < 0:
+        return "."
+    return path.slice(0, last)
+
+function parent_of(dir: str) -> str:
+    last = -1
+    for i in 0..len(dir):
+        if dir.byte(i) == 47 or dir.byte(i) == 92:
+            last = i
+    if last < 0 or last == 0:
+        return dir
+    return dir.slice(0, last)
+
+function dir_length(path: str) -> int:
+    last = -1
+    for i in 0..len(path):
+        if path.byte(i) == 47 or path.byte(i) == 92:
+            last = i
+    return last + 1
+
+function stem_of(path: str) -> str:
+    base = path.slice(dir_length(path), len(path))
+    n = len(base)
+    if n >= 5 and base.slice(n - 5, n) == ".dust":
+        return base.slice(0, n - 5)
+    return base
+
+# Walks up from `dir` looking for "std/core.dust"; "" if none is found.
+function find_library_root(dir: str) -> str:
+    current = dir
+    while true:
+        if __path_exists(current + "/std/core.dust"):
+            return current
+        above = parent_of(current)
+        if above == current:
+            return ""
+        current = above
+
+function main():
+    arguments = args()
+    if len(arguments) < 2:
+        usage()
+    command = arguments[0]
+    if command != "build" and command != "check" and command != "run":
+        usage()
+    source = arguments[1]
+    output = ""
+    cc = "gcc"
+    i = 2
+    while i < len(arguments):
+        if arguments[i] == "-o" and i + 1 < len(arguments):
+            output = arguments[i + 1]
+            i += 2
+        elif arguments[i] == "--cc" and i + 1 < len(arguments):
+            cc = arguments[i + 1]
+            i += 2
+        else:
+            usage()
+
+    ok = false
+    text = __file_read(source, inout ok)
+    if not ok:
+        die("cannot read " + source)
+
+    root = find_library_root(dir_of(__exe_path()))
+    search: List<str> = []
+    if root != "":
+        search.push(root)
+
+    c_path = dir_of(source) + "/." + stem_of(source) + ".dustinc-self.c"
+    dustc.compile(source, text, c_path, take search)
+    if command == "check":
+        print("ok")
+        return
+
+    if output == "":
+        output = dir_of(source) + "/" + stem_of(source)
+    flags: List<str> = [cc, "-std=c99", "-O2", "-fwrapv", "-fno-strict-aliasing"]
+    flags.push("-D_CRT_SECURE_NO_WARNINGS")
+    flags.push(c_path)
+    flags.push("-o")
+    flags.push(output)
+    code = __run_process(flags)
+    if code != 0:
+        die("the C compiler failed, see " + c_path)
+    if command == "build":
+        return
+
+    # gcc/clang on Windows write "name.exe" even when "-o name" did not ask
+    # for the extension; run whichever of the two actually exists.
+    to_run = output
+    if __path_exists(output + ".exe"):
+        to_run = output + ".exe"
+    unsafe:
+        exit(__run_process([to_run]))

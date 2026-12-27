@@ -1,0 +1,56 @@
+enum Color:
+    Red
+    Green
+    Blue
+
+enum Shape:
+    Circle(radius: float)
+    Rect(w: float, h: float)
+    Nothing
+
+enum Result:
+    Ok(value: int)
+    Err(code: i32)
+
+function area(s: Shape) -> float:
+    match s:
+        case Circle(r):
+            return 3.0 * r * r
+        case Shape.Rect(w, h):
+            return w * h
+        case Nothing:
+            return 0.0
+
+function divide(a: int, b: int) -> Result:
+    if b == 0:
+        return Result.Err(code = 1)
+    return Result.Ok(a / b)
+
+function main():
+    print(area(Shape.Circle(1.0)), area(Shape.Rect(h = 3.0, w = 2.0)), area(Shape.Nothing))
+    for b in 0..2:
+        match divide(10, b):
+            case Ok(value):
+                value: str = "got"
+                print(value)
+            case Err(code):
+                print("error", code)
+    c = Color.Green
+    if c == Color.Green and c != Color.Blue:
+        print("green")
+    n = 0
+    while true:
+        n += 1
+        match n:
+            case 1:
+                continue
+            case 3:
+                break
+            case _:
+                print("n", n)
+    low: i8 = -128
+    match low:
+        case -128:
+            print("min")
+        case _:
+            print("other")

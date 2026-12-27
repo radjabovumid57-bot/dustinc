@@ -1,0 +1,6 @@
+function f() -> int:
+    while true:
+        break
+
+function main():
+    print(f())

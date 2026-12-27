@@ -1,0 +1,18 @@
+# The chip starts on its 8 MHz oscillator; this raises it to 24 MHz.
+import mmio
+
+constant SPEED = 24000000
+
+constant RCC_CR = 0x40021000
+constant RCC_CFGR = 0x40021004
+constant RCC_APB2ENR = 0x40021018
+
+function init():
+    mmio.change(RCC_CFGR, 0x3C0000, 0x100000)    # half of 8 MHz, times 6
+    mmio.change(RCC_CR, 0x1000000, 0x1000000)    # start the multiplier
+    if mmio.wait_for(RCC_CR, 0x2000000):
+        mmio.change(RCC_CFGR, 0x3, 0x2)          # and run from it
+
+# Gives a peripheral its clock: without it its registers do nothing.
+function enable(bit: u32):
+    mmio.change(RCC_APB2ENR, bit, bit)

@@ -1,0 +1,3 @@
+# a pointer cannot point to a value that owns memory
+function f(p: Ptr<List<int>>):
+    pass

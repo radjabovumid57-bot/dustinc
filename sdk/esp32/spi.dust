@@ -1,0 +1,12 @@
+# ESP32 spi. Build with tools/esp32.py.
+extern "dust_hal.h":
+    function hal_spi_open(mosi: i32, miso: i32, sclk: i32, cs: i32, hz: i32) -> i32
+    function hal_spi_transfer_byte(value: u8) -> i32
+
+function open(mosi: i32, miso: i32, sclk: i32, cs: i32, hz: i32) -> i32:
+    unsafe:
+        return hal_spi_open(mosi, miso, sclk, cs, hz)
+
+function transfer_byte(value: u8) -> i32:
+    unsafe:
+        return hal_spi_transfer_byte(value)

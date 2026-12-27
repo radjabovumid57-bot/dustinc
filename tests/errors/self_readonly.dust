@@ -1,0 +1,7 @@
+# declare the method with 'inout self'
+struct C:
+    v: int
+    function t(inout self):
+        self.v += 1
+    function g(self):
+        self.v = 0

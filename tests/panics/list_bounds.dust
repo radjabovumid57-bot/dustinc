@@ -1,0 +1,4 @@
+# list index out of bounds
+function main():
+    a: List<int> = [1]
+    print(a[1])

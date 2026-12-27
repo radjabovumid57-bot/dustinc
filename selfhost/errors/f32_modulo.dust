@@ -1,0 +1,5 @@
+function main():
+    a: f32 = 5.0
+    b: f32 = 2.0
+    c = a % b
+    print(c)

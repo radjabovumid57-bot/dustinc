@@ -1,0 +1,8 @@
+# another module's names are read-only
+import lib.data
+
+function f(inout x: int):
+    x = 1
+
+function main():
+    f(inout data.x)

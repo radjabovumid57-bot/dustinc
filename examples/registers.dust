@@ -1,0 +1,16 @@
+# Bit work of the kind a driver does. The "register" is an ordinary variable:
+# real memory-mapped I/O is not in the language yet.
+constant ENABLE: u32 = 0x1
+constant MODE_MASK: u32 = 0x30
+constant MODE_SHIFT = 4
+
+function set_mode(register: u32, mode: u32) -> u32:
+    return (register & ~MODE_MASK) | ((mode << MODE_SHIFT) & MODE_MASK)
+
+function main():
+    control: u32 = 0
+    control |= ENABLE
+    control = set_mode(control, 2)
+    print("control =", control)
+    if control & ENABLE != 0:
+        print("enabled")

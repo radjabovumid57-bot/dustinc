@@ -1,0 +1,21 @@
+# An integer constant without a type takes the type that is needed.
+constant LIMIT = 200
+constant LOW = -5
+constant WIDE: i64 = 7
+
+function byte(x: u8) -> u8:
+    return x
+
+function short(x: i16) -> i16:
+    return x
+
+function main():
+    x: u8 = 50
+    print(x + LIMIT, LIMIT - x, x < LIMIT, byte(LIMIT))
+    print(short(LOW), short(LOW) * 2)
+    y: i32 = LIMIT
+    y += LIMIT
+    print(y, LIMIT * 1000, LOW + WIDE, f64(LIMIT))
+    for i in x..LIMIT:
+        if i == LIMIT - 1:
+            print(i)

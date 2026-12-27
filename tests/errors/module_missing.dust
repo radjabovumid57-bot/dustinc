@@ -1,0 +1,2 @@
+# cannot find module 'nope'
+import nope

@@ -1,0 +1,53 @@
+import std.core
+import std.strings
+import std.map
+import std.math
+
+function show(r: core.Option<int>):
+    match r:
+        case Some(v):
+            print(v)
+        case Nothing:
+            print("nothing")
+
+function main():
+    text = "  to be or not to be  "
+    words = strings.split(strings.trim(text), " ")
+    print(len(words), strings.join(words, "|"))
+    print(strings.upper("abc Я"), strings.lower("ABC"), strings.replace("aaa", "a", "xy"))
+    print(strings.starts_with("dustinc", "dust"), strings.ends_with("dustinc", "x"), strings.contains("abc", "b"))
+    print("hello".find("ll"), "hello".slice(1, 3), "A".byte(0), chr(66), strings.repeat("-", 5))
+    show(strings.parse_int("-42"))
+    show(strings.parse_int("9223372036854775807"))
+    show(strings.parse_int("-9223372036854775808"))
+    show(strings.parse_int("9223372036854775808"))
+    show(strings.parse_int("12a"))
+    show(strings.parse_int(""))
+
+    counts: map.Map<str, int> = map.new()
+    for i in 0..len(words):
+        counts.set(words[i], counts.get_or(words[i], 0) + 1)
+    print(counts.size(), counts.get_or("to", 0), counts.get_or("or", 0), counts.has("zzz"))
+    show(counts.get("be"))
+    show(counts.get("none"))
+
+    numbers: map.Map<int, str> = map.new()
+    for i in 0..1000:
+        numbers.set(i, str(i * i))
+    for i in 0..1000:
+        if i % 3 != 0:
+            numbers.remove(i)
+    good = 0
+    for i in 0..1000:
+        if numbers.has(i) == (i % 3 == 0) and numbers.get_or(i, "x") != "":
+            good += 1
+    for i in 0..1000:
+        numbers.set(i, "again")
+        numbers.remove(i)
+    print(good, numbers.size(), numbers.remove(5))
+
+    lists: map.Map<str, List<int>> = map.new()
+    lists.set("a", [1, 2])
+    print(len(lists.get_or("a", List())), len(lists.all_keys()))
+
+    print(math.sqrt(16.0), math.max(3, 9), math.min(2.5, 1.5), math.floor(math.PI))

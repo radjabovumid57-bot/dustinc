@@ -1,0 +1,3 @@
+# a pointer cannot be sent to another thread
+function main():
+    c: Channel<Ptr<int>> = Channel()

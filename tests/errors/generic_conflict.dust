@@ -1,0 +1,6 @@
+# expected str, found i64
+function same<T>(a: T, b: T) -> bool:
+    return true
+
+function main():
+    x = same(1, "a")

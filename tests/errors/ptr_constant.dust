@@ -1,0 +1,5 @@
+# cannot assign to 'a': it is a constant
+function main():
+    constant a = 1
+    unsafe:
+        p = address_of(a)

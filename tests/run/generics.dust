@@ -1,0 +1,98 @@
+enum Option<T>:
+    Some(value: T)
+    Nothing
+
+enum Result<T, E>:
+    Ok(value: T)
+    Err(error: E)
+
+struct Pair<A, B>:
+    first: A
+    second: B
+
+class Stack<T>:
+    items: [T; 4]
+    count: int
+
+    function push(item: T) -> bool:
+        if self.count == len(self.items):
+            return false
+        self.items[self.count] = item
+        self.count += 1
+        return true
+
+    function top() -> Option<T>:
+        if self.count == 0:
+            return Option.Nothing
+        return Option.Some(self.items[self.count - 1])
+
+function first<T>(items: [T; 3]) -> T:
+    return items[0]
+
+function larger<T>(a: T, b: T) -> T:
+    if a > b:
+        return a
+    return b
+
+function swap<T>(inout a: T, inout b: T):
+    t = a
+    a = b
+    b = t
+
+function nothing<T>() -> Option<T>:
+    return Option.Nothing
+
+function or_else<T>(o: Option<T>, fallback: T) -> T:
+    match o:
+        case Some(v):
+            return v
+        case Option.Nothing:
+            return fallback
+
+function count_down<T>(x: T) -> T:
+    if x > 0:
+        return count_down(x - 1)
+    return x
+
+function divide(a: int, b: int) -> Result<int, str>:
+    if b == 0:
+        return Result.Err("division by zero")
+    return Result.Ok(a / b)
+
+function report(r: Result<int, str>):
+    match r:
+        case Ok(v):
+            print("ok", v)
+        case Err(message):
+            print("error:", message)
+
+function main():
+    print(first([7, 8, 9]), first(["a", "b", "c"]))
+    small: u8 = 200
+    print(larger(1, small), larger(small, 3), larger(2.5, 1.0))
+
+    x = 1
+    y = 2
+    swap(inout x, inout y)
+    print(x, y)
+
+    p = Pair(first = "age", second = 25)
+    print(p.first, p.second)
+    nested: Pair<Pair<int, bool>, Option<str>> = Pair(first = Pair(first = 1, second = true), second = Option.Nothing)
+    print(nested.first.first, nested.first.second, or_else(nested.second, "empty"))
+
+    s: Stack<str> = Stack(items = [""; 4], count = 0)
+    print(or_else(s.top(), "-"))
+    s.push("one")
+    s.push("two")
+    print(or_else(s.top(), "-"))
+
+    numbers = Stack(items = [0; 4], count = 0)
+    numbers.push(42)
+    print(or_else(numbers.top(), 0))
+
+    missing: Option<int> = nothing()
+    print(or_else(missing, -1), or_else(Option.Some(5), 0))
+    print(count_down(3))
+    report(divide(10, 2))
+    report(divide(1, 0))

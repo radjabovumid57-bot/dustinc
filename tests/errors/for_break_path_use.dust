@@ -1,0 +1,7 @@
+# cannot change or move 'w' while a 'for' loop is going through it
+function main():
+    w: List<List<int>> = [[1], [2]]
+    for row in w:
+        w.push([3])
+        print(len(row))
+        break

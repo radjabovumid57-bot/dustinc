@@ -1,0 +1,36 @@
+# Drives "hardware" that the harness provides: its address comes from C.
+extern "C":
+    function device_address() -> u64
+    function log_value(x: u32)
+
+constant ENABLE: u32 = 1
+
+function set_bits(register: Ptr<u32>, mask: u32):
+    unsafe:
+        register.volatile_write(register.volatile_read() | mask)
+
+function initial(name: str) -> str:
+    copy = name
+    return copy
+
+function main():
+    if initial("boot") != "boot":
+        return
+    unsafe:
+        base: Ptr<u32> = Ptr(device_address())
+        set_bits(base, ENABLE)
+        set_bits(base.offset(1), 0x80)
+        log_value(base.volatile_read())
+        log_value(base.offset(1).volatile_read())
+        counter = base.offset(2)
+        counter.atomic_store(10)
+        old = counter.atomic_add(5)
+        log_value(old)
+        log_value(counter.atomic_load())
+        if counter.compare_exchange(15, 99):
+            log_value(counter.atomic_load())
+        if not counter.compare_exchange(15, 1):
+            log_value(counter.atomic_load())
+        data = [1, 2, 3]
+        i = 5
+        data[i] = 0

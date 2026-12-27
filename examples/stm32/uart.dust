@@ -1,0 +1,59 @@
+# Driver for USART1 (PA9 sends, PA10 receives), 115200 baud. Bytes that arrive
+# interrupt the program and wait in a queue.
+import clock
+import mmio
+
+extern "board.h":
+    function board_on(irq: i32, handler: function())
+    function board_wait()
+
+constant SR = 0x40013800
+constant DR = 0x40013804
+constant BRR = 0x40013808
+constant CR1 = 0x4001380C
+constant GPIOA_CRH = 0x40010804
+
+constant IRQ = 37
+constant BAUD = 115200
+constant ROOM = 32
+
+# A ring: the handler only moves tail, read() only moves head.
+queue: [u8; ROOM] = [0; ROOM]
+head = 0
+tail = 0
+
+function on_receive():
+    if mmio.read(SR) & 0x20 != 0:            # reading DR clears this
+        byte = u8(mmio.read(DR) & 0xFF)
+        next = (tail + 1) % ROOM
+        if next != head:                     # a full queue drops the byte
+            queue[tail] = byte
+            tail = next
+
+function init():
+    clock.enable(0x4004)                     # port A and USART1
+    mmio.change(GPIOA_CRH, 0xFF0, 0x4B0)     # PA9 output, PA10 input
+    mmio.write(BRR, u32(clock.SPEED / BAUD))
+    mmio.write(CR1, 0x202C)                  # on, send, receive, interrupt
+    unsafe:
+        board_on(IRQ, on_receive)
+
+function put(byte: u8):
+    if not mmio.wait_for(SR, 0x80):
+        return
+    mmio.write(DR, u32(byte))
+
+function say(text: str):
+    for i in 0..len(text):
+        if text.byte(i) == 10:
+            put(13)                          # terminals want "\r\n"
+        put(text.byte(i))
+
+# Waits for a byte.
+function read() -> u8:
+    while head == tail:
+        unsafe:
+            board_wait()
+    byte = queue[head]
+    head = (head + 1) % ROOM
+    return byte

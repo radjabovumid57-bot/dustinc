@@ -1,0 +1,22 @@
+struct Particle:
+    x: f64
+    y: f64
+    dx: f64
+    dy: f64
+
+function main():
+    all: List<Particle> = List()
+    for i in 0..100000:
+        all.push(Particle(x = f64(i % 100), y = f64(i % 37), dx = 1.5, dy = -0.5))
+    for step in 0..100:
+        for i in 0..len(all):
+            all[i].x += all[i].dx
+            all[i].y += all[i].dy
+            if all[i].x > 100.0 or all[i].x < 0.0:
+                all[i].dx = -all[i].dx
+            if all[i].y > 100.0 or all[i].y < 0.0:
+                all[i].dy = -all[i].dy
+    sum = 0.0
+    for i in 0..len(all):
+        sum += all[i].x + all[i].y
+    print(int(sum))

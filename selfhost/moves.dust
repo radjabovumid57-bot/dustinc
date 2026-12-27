@@ -1,0 +1,30 @@
+struct Bag:
+    items: List<int>
+    label: str
+
+function total(take b: Bag) -> int:
+    sum = 0
+    for i in 0..len(b.items):
+        sum += b.items[i]
+    return sum
+
+function build(n: int) -> Bag:
+    xs: List<int> = List()
+    for i in 0..n:
+        xs.push(i)
+    return Bag(items = xs, label = "bag")
+
+function pick(flag: bool) -> List<int>:
+    a: List<int> = List()
+    a.push(1)
+    if flag:
+        b: List<int> = List()
+        b.push(2)
+        b.push(3)
+        return b
+    return a
+
+function main():
+    print(total(take build(5)))
+    print(len(pick(true)))
+    print(len(pick(false)))

@@ -1,0 +1,23 @@
+struct Point:
+    x: int
+    y: int
+
+enum Shape:
+    Circle(r: int)
+    Square(side: int)
+
+function area(s: Shape) -> int:
+    match s:
+        case Circle(r):
+            return 3 * r * r
+        case Square(side):
+            return side * side
+
+function circle(r: int) -> Shape:
+    return Shape.Circle(r = r)
+
+function square(side: int) -> Shape:
+    return Shape.Square(side = side)
+
+function make(x: int, y: int) -> Point:
+    return Point(x = x, y = y)

@@ -1,0 +1,9 @@
+# cannot move 'items': it is only borrowed
+enum M:
+    Data(items: List<int>)
+
+function main():
+    m = M.Data([1])
+    match m:
+        case Data(items):
+            x = items

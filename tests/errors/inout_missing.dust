@@ -1,0 +1,7 @@
+# write 'inout' before this argument
+function f(inout x: int):
+    x += 1
+a = 1
+function main():
+    b = 1
+    f(b)

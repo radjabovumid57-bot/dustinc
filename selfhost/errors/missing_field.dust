@@ -1,0 +1,6 @@
+struct S:
+    a: int
+    l: List<int>
+
+function main():
+    s = S(a = 1)

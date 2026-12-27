@@ -1,0 +1,26 @@
+# Four threads count primes, each a quarter of the numbers.
+function count(first: int, last: int) -> int:
+    found = 0
+    n = first
+    while n < last:
+        prime = n > 1
+        d = 2
+        while d * d <= n:
+            if n % d == 0:
+                prime = false
+                break
+            d += 1
+        if prime:
+            found += 1
+        n += 4
+    return found
+
+function main():
+    tasks: List<Task<int>> = List()
+    for i in 0..4:
+        tasks.push(spawn count(i, 3000000))
+    total = 0
+    while len(tasks) > 0:
+        task = tasks.pop()
+        total += task.join()
+    print(total)

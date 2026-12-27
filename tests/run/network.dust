@@ -1,0 +1,50 @@
+# A server and its clients in one program, over 127.0.0.1.
+import std.core
+import std.net
+
+# Answers each connection that arrives on the channel.
+function worker(connections: Channel<int>):
+    connection = 0
+    while connections.receive(inout connection):
+        match net.receive(connection):
+            case Some(text):
+                net.send(connection, "echo " + text)
+            case Nothing:
+                pass
+        net.close(connection)
+
+function serve(listener: int, count: int):
+    connections: Channel<int> = Channel()
+    first = spawn worker(connections)
+    second = spawn worker(connections)
+    for i in 0..count:
+        connections.send(net.accept(listener))
+    connections.close()
+    first.join()
+    second.join()
+
+# Reads until the other side closes.
+function read_all(connection: int) -> str:
+    all = ""
+    more = true
+    while more:
+        match net.receive(connection):
+            case Some(text):
+                all += text
+            case Nothing:
+                more = false
+    return all
+
+function main():
+    listener = net.listen(0)
+    port = net.port(listener)
+    print(listener >= 0, port > 0)
+    server = spawn serve(listener, 5)
+    for i in 0..5:
+        connection = net.connect("127.0.0.1", port)
+        sent = net.send(connection, "привет " + str(i))
+        print(sent, read_all(connection))
+        net.close(connection)
+    server.join()
+    net.close(listener)
+    print(net.connect("127.0.0.1", 0), net.send(-1, "x"))

@@ -1,0 +1,7 @@
+# 'Pair' needs 2 type argument(s)
+struct Pair<A, B>:
+    a: A
+    b: B
+
+function f(p: Pair<int>):
+    pass

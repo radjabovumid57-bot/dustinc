@@ -1,0 +1,98 @@
+# Text helpers. Positions and lengths count bytes of UTF-8.
+import std.core
+
+function starts_with(text: str, start: str) -> bool:
+    return len(start) <= len(text) and text.slice(0, len(start)) == start
+
+function ends_with(text: str, end: str) -> bool:
+    return len(end) <= len(text) and text.slice(len(text) - len(end), len(text)) == end
+
+function contains(text: str, part: str) -> bool:
+    return text.find(part) >= 0
+
+function is_space(byte: u8) -> bool:
+    return byte == 32 or byte == 9 or byte == 10 or byte == 13
+
+# Removes spaces, tabs and line ends on both sides.
+function trim(text: str) -> str:
+    first = 0
+    last = len(text)
+    while first < last and is_space(text.byte(first)):
+        first += 1
+    while last > first and is_space(text.byte(last - 1)):
+        last -= 1
+    return text.slice(first, last)
+
+# The pieces between separators. An empty separator gives the whole text.
+function split(text: str, separator: str) -> List<str>:
+    parts: List<str> = List()
+    rest = text
+    while len(separator) > 0:
+        at = rest.find(separator)
+        if at < 0:
+            break
+        parts.push(rest.slice(0, at))
+        rest = rest.slice(at + len(separator), len(rest))
+    parts.push(rest)
+    return parts
+
+function join(parts: List<str>, separator: str) -> str:
+    result = ""
+    for i in 0..len(parts):
+        if i > 0:
+            result += separator
+        result += parts[i]
+    return result
+
+function replace(text: str, old: str, new: str) -> str:
+    return join(split(text, old), new)
+
+function repeat(text: str, times: int) -> str:
+    result = ""
+    for i in 0..times:
+        result += text
+    return result
+
+# upper and lower change English letters only.
+function upper(text: str) -> str:
+    result = ""
+    for i in 0..len(text):
+        byte = text.byte(i)
+        if byte >= 97 and byte <= 122:
+            byte -= 32
+        result += chr(byte)
+    return result
+
+function lower(text: str) -> str:
+    result = ""
+    for i in 0..len(text):
+        byte = text.byte(i)
+        if byte >= 65 and byte <= 90:
+            byte += 32
+        result += chr(byte)
+    return result
+
+# A whole number like "-42"; Nothing if the text is anything else or too large.
+function parse_int(text: str) -> core.Option<int>:
+    digits = trim(text)
+    first = 0
+    negative = starts_with(digits, "-")
+    if negative or starts_with(digits, "+"):
+        first = 1
+    if first == len(digits):
+        return core.Option.Nothing
+    value = 0                       # kept negative: it has one more number
+    lowest = -9223372036854775807 - 1
+    for i in first..len(digits):
+        byte = digits.byte(i)
+        if byte < 48 or byte > 57:
+            return core.Option.Nothing
+        digit = int(byte) - 48
+        if value < (lowest + digit) / 10:
+            return core.Option.Nothing
+        value = value * 10 - digit
+    if negative:
+        return core.Option.Some(value)
+    if value == lowest:
+        return core.Option.Nothing
+    return core.Option.Some(-value)

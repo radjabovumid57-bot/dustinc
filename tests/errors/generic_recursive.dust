@@ -1,0 +1,9 @@
+# too many generic instantiations
+struct Box<T>:
+    value: T
+
+function grow<T>(x: T, n: int):
+    grow(Box(value = x), n)
+
+function main():
+    grow(1, 1)

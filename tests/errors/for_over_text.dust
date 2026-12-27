@@ -1,0 +1,4 @@
+# 'for' needs a range (a..b), a list or an array, found str
+function main():
+    for c in "ab":
+        pass

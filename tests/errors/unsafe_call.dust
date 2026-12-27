@@ -1,0 +1,4 @@
+# only allowed in 'unsafe:'
+extern "C":
+    function abs(x: i32) -> i32
+print(abs(1))

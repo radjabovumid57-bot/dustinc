@@ -1,0 +1,14 @@
+class Box<T>:
+    value: T
+
+class Point:
+    x: int
+    y: int
+    function sum(self) -> int:
+        return self.x + self.y
+
+function main():
+    b = Box(value = 5)
+    print(b.value)
+    p = Point(x = 3, y = 4)
+    print(p.sum())

@@ -1,0 +1,3 @@
+# used before it is declared
+print(x)
+x = 1

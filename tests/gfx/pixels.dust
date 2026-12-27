@@ -1,0 +1,28 @@
+# Draws into a hidden window and reads the colours back.
+import gfx
+
+function square(r: f64, g: f64, b: f64):
+    gfx.vertex(-0.5, -0.5, r, g, b)
+    gfx.vertex(0.5, -0.5, r, g, b)
+    gfx.vertex(0.5, 0.5, r, g, b)
+    gfx.vertex(-0.5, -0.5, r, g, b)
+    gfx.vertex(0.5, 0.5, r, g, b)
+    gfx.vertex(-0.5, 0.5, r, g, b)
+
+function main():
+    print(gfx.open_hidden(64, 64), gfx.poll())
+    gfx.clear(0.0, 0.0, 1.0)
+    square(1.0, 0.0, 0.0)
+    gfx.draw()
+    print(gfx.pixel(32, 32), gfx.pixel(2, 2))
+
+    # A shader of our own, with a uniform; only the top half of the square.
+    mine = gfx.shader("#version 330\nin vec2 position; void main() { gl_Position = vec4(position.x, position.y * 0.5 + 0.5, 0.0, 1.0); }", "#version 330\nuniform float level; out vec4 pixel; void main() { pixel = vec4(0.0, level, 0.0, 1.0); }")
+    gfx.use(mine)
+    gfx.uniform("level", 1.0)
+    square(0.0, 0.0, 0.0)
+    gfx.draw()
+    print(gfx.pixel(32, 16), gfx.pixel(32, 44), gfx.pixel(2, 2))
+    gfx.present()
+    gfx.close()
+    print(gfx.poll())

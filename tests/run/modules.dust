@@ -1,0 +1,23 @@
+import lib.geometry
+
+function show(p: geometry.Point):
+    print(p.sum())
+
+function main():
+    p = geometry.Point(x = 2, y = 3)
+    show(p)
+    show(geometry.origin())
+    corners = [0; geometry.SIDES]
+    print(geometry.name, geometry.SIDES, len(corners))
+    k = geometry.Kind.Solid(7)
+    match k:
+        case Solid(d):
+            print("depth", d)
+        case Flat:
+            print("flat")
+    f = geometry.Kind.Flat
+    match f:
+        case Flat:
+            print("flat")
+        case _:
+            pass

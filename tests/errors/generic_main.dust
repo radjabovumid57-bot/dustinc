@@ -1,0 +1,3 @@
+# 'main' cannot be generic
+function main<T>():
+    pass

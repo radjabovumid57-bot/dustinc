@@ -1,0 +1,42 @@
+# A small web server with four threads. Open http://127.0.0.1:8080 and stop it
+# with Ctrl+C.
+#   dustinc run examples/net/server.dust
+import std.core
+import std.net
+import std.strings
+
+constant PORT = 8080
+
+function answer(request: str) -> str:
+    status = "200 OK"
+    body = "Hello from dustinc!\n"
+    if not strings.starts_with(request, "GET / "):
+        status = "404 Not Found"
+        body = "Nothing here.\n"
+    return "HTTP/1.1 " + status + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + str(len(body)) + "\r\nConnection: close\r\n\r\n" + body
+
+function worker(connections: Channel<int>):
+    connection = 0
+    while connections.receive(inout connection):
+        match net.receive(connection):
+            case Some(request):
+                net.send(connection, answer(request))
+            case Nothing:
+                pass
+        net.close(connection)
+
+function main():
+    listener = net.listen(PORT)
+    if listener < 0:
+        print("cannot listen on port", PORT)
+        return
+    print("listening on http://127.0.0.1:" + str(PORT))
+    connections: Channel<int> = Channel()
+    a = spawn worker(connections)
+    b = spawn worker(connections)
+    c = spawn worker(connections)
+    d = spawn worker(connections)
+    while true:
+        connection = net.accept(listener)
+        if connection >= 0:
+            connections.send(connection)

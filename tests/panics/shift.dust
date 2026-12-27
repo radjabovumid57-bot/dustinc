@@ -1,0 +1,3 @@
+# shift amount out of range
+n = 64
+print(1 << n)

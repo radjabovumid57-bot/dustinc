@@ -1,0 +1,6 @@
+# contains itself
+struct Chain<T>:
+    next: Chain<T>
+
+function f(x: Chain<int>):
+    pass

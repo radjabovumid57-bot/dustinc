@@ -1,0 +1,22 @@
+# ESP32 i2c. Build with tools/esp32.py.
+extern "dust_hal.h":
+    function hal_i2c_open(sda: i32, scl: i32, hz: i32) -> i32
+    function hal_i2c_probe(address: i32) -> i32
+    function hal_i2c_write_register(address: i32, reg: u8, value: u8) -> i32
+    function hal_i2c_read_register(address: i32, reg: u8) -> i32
+
+function open(sda: i32, scl: i32, hz: i32) -> i32:
+    unsafe:
+        return hal_i2c_open(sda, scl, hz)
+
+function probe(address: i32) -> i32:
+    unsafe:
+        return hal_i2c_probe(address)
+
+function write_register(address: i32, reg: u8, value: u8) -> i32:
+    unsafe:
+        return hal_i2c_write_register(address, reg, value)
+
+function read_register(address: i32, reg: u8) -> i32:
+    unsafe:
+        return hal_i2c_read_register(address, reg)

@@ -1,0 +1,4 @@
+# write the type, as in p: Ptr<u32>
+function main():
+    unsafe:
+        p = Ptr(4)

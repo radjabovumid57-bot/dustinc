@@ -1,0 +1,195 @@
+# A very small kernel: drivers for the screen, serial port, keyboard and timer,
+# and a command line. Build and run it with: python tools/kernel.py run
+import demo
+import fs
+import keyboard
+import port
+import serial
+import timer
+import vga
+
+extern "interrupts.h":
+    function interrupts_start(ticks_per_second: i32)
+
+extern "heap.h":
+    function heap_used() -> i64
+    function heap_size() -> i64
+
+constant KEPT = 16
+
+# Everything shown goes to the screen and to the serial port.
+function put(byte: u8):
+    vga.put(byte)
+    serial.put(byte)
+
+function say(text: str):
+    for i in 0..len(text):
+        put(text.byte(i))
+
+function used() -> int:
+    unsafe:
+        return heap_used()
+
+# Makes and throws away many strings; the memory must all come back.
+function stress():
+    before = used()
+    for round in 0..200:
+        words: List<str> = List()
+        for i in 0..100:
+            words.push("word " + str(i))
+    after = used()                # before the message below takes memory itself
+    say("stress: before " + str(before) + ", after " + str(after) + "\n")
+
+# Two tasks that wake at different times; their messages arrive as they are sent.
+function show_tasks():
+    out: Channel<str> = Channel()
+    a = spawn demo.worker("a", 100, out)
+    b = spawn demo.worker("b", 250, out)
+    message = ""
+    said = "tasks:"
+    for i in 0..6:
+        if out.receive(inout message):
+            said += " " + message
+    a.join()
+    b.join()
+    say(said + "\n")
+
+# The timer takes the processor from a task that does not give it up.
+function show_busy():
+    out: Channel<str> = Channel()
+    busy = spawn demo.hog(600, out)
+    nap = spawn demo.short_nap(out)
+    message = ""
+    for i in 0..2:
+        if out.receive(inout message):
+            say(message + "\n")
+    busy.join()
+    nap.join()
+
+function show_primes():
+    low = spawn demo.count_primes(0, 20000)
+    high = spawn demo.count_primes(20000, 40000)
+    say("primes below 40000: " + str(low.join() + high.join()) + "\n")
+
+# Commands that work with files; false if this is not one of them.
+function file_command(line: str) -> bool:
+    space = line.find(" ")
+    command = line
+    rest = ""
+    if space >= 0:
+        command = line.slice(0, space)
+        rest = line.slice(space + 1, len(line))
+    if command != "format" and command != "ls" and command != "cat" and command != "write" and command != "append" and command != "rm":
+        return false
+    if command == "format":
+        if fs.format():
+            say("the disk is empty now\n")
+        else:
+            say("no disk\n")
+        return true
+    if not fs.mounted():
+        say("no file system: \"format\" makes one and erases the disk\n")
+        return true
+    name = rest
+    text = ""
+    gap = rest.find(" ")
+    if gap >= 0:
+        name = rest.slice(0, gap)
+        text = rest.slice(gap + 1, len(rest))
+    if command == "ls":
+        files = fs.list()
+        say(str(len(files)) + " files\n")
+        for i in 0..len(files):
+            say("  " + files[i] + "\n")
+    elif command == "cat":
+        match fs.read(name):
+            case Some(content):
+                say(content + "\n")
+            case Nothing:
+                say("no such file\n")
+    elif command == "rm":
+        if not fs.remove(name):
+            say("no such file\n")
+    else:
+        if command == "append":
+            match fs.read(name):
+                case Some(content):
+                    text = content + "\n" + text
+                case Nothing:
+                    pass
+        if not fs.write(name, text):
+            say("cannot write: a name up to 23 letters, text up to 4096, 64 files\n")
+    return true
+
+function run(line: str, history: List<str>):
+    if line == "help":
+        say("commands: help, echo TEXT, history, uptime, sleep, mem, stress, tasks, busy, primes, format, ls, cat, write, append, rm, clear, trap, crash, off\n")
+    elif len(line) > 5 and line.slice(0, 5) == "echo ":
+        say(line.slice(5, len(line)) + "\n")
+    elif line == "history":
+        for i in 0..len(history):
+            say("  " + history[i] + "\n")
+    elif line == "uptime":
+        say("uptime: " + str(timer.ticks / timer.RATE) + " s\n")
+    elif line == "sleep":
+        start = timer.ticks
+        timer.sleep(1000)
+        say("slept " + str(timer.ticks - start) + " ticks\n")
+    elif line == "mem":
+        total = 0
+        unsafe:
+            total = heap_size()
+        say("memory: " + str(used()) + " of " + str(total) + " bytes used\n")
+    elif line == "stress":
+        stress()
+    elif line == "tasks":
+        show_tasks()
+    elif line == "busy":
+        show_busy()
+    elif line == "primes":
+        show_primes()
+    elif line == "clear":
+        vga.clear()
+    elif line == "trap":
+        unsafe:
+            asm("ud2")                # an instruction that does not exist
+    elif line == "crash":
+        zero = 0
+        say(str(len(line) / zero))    # the check stops the kernel
+    elif line == "off":
+        say("bye\n")
+        port.write(0xF4, 0)           # ends QEMU when it has isa-debug-exit
+    elif not file_command(line) and len(line) > 0:
+        say("unknown command, try help\n")
+
+function main():
+    serial.init()
+    vga.clear()
+    unsafe:
+        interrupts_start(i32(timer.RATE))
+    timer.init()
+    keyboard.init()
+    say("dustinc kernel\n> ")
+    history: List<str> = List()
+    commands = 0
+    line = ""
+    while true:
+        key = keyboard.read()
+        if key == 10:
+            put(10)
+            if len(line) > 0:
+                if len(history) < KEPT:
+                    history.push(line.slice(0, len(line)))
+                else:
+                    history[commands % KEPT] = line.slice(0, len(line))
+                commands += 1
+            run(line, history)
+            line = ""
+            say("> ")
+        elif key == 8:
+            if len(line) > 0:
+                line = line.slice(0, len(line) - 1)
+                put(8)
+        elif len(line) < 64:
+            line += chr(key)
+            put(key)

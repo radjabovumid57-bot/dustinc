@@ -1,0 +1,22 @@
+# ESP32 uart. Build with tools/esp32.py.
+extern "dust_hal.h":
+    function hal_uart_open(port: i32, tx: i32, rx: i32, baud: i32) -> i32
+    function hal_uart_write_byte(port: i32, value: u8) -> i32
+    function hal_uart_write_text(port: i32, text: str) -> i32
+    function hal_uart_read_byte(port: i32, timeout_ms: u32) -> i32
+
+function open(port: i32, tx: i32, rx: i32, baud: i32) -> i32:
+    unsafe:
+        return hal_uart_open(port, tx, rx, baud)
+
+function write_byte(port: i32, value: u8) -> i32:
+    unsafe:
+        return hal_uart_write_byte(port, value)
+
+function write_text(port: i32, text: str) -> i32:
+    unsafe:
+        return hal_uart_write_text(port, text)
+
+function read_byte(port: i32, timeout_ms: u32) -> i32:
+    unsafe:
+        return hal_uart_read_byte(port, timeout_ms)

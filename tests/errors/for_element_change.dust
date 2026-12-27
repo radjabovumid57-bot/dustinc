@@ -1,0 +1,5 @@
+# cannot assign to 'row': it is the element of a 'for' loop
+function main():
+    w: List<List<int>> = [[1], [2]]
+    for row in w:
+        row.push(1)

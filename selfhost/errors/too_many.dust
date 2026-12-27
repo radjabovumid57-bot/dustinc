@@ -1,0 +1,5 @@
+function f():
+    pass
+
+function main():
+    f(1)

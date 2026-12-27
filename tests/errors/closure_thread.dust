@@ -1,0 +1,12 @@
+# uses the global variable 'hits'
+hits = 0
+
+function bump():
+    hits += 1
+
+function run(f: function()):
+    f()
+
+function main():
+    t = spawn run(function(): bump())
+    t.join()

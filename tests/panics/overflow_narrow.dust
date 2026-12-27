@@ -1,0 +1,5 @@
+# integer overflow
+function main():
+    x: i32 = 2000000000
+    y: i32 = 2000000000
+    print(x + y)

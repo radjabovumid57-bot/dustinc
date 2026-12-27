@@ -1,0 +1,4 @@
+# atomic operations need an 8, 16 or 32-bit integer
+function f(p: Ptr<u64>):
+    unsafe:
+        x = p.atomic_load()

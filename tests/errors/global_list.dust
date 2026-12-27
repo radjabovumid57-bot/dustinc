@@ -1,0 +1,5 @@
+# a List cannot be a module variable
+names: List<str> = ["a"]
+
+function main():
+    pass

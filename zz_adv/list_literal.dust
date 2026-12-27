@@ -1,0 +1,50 @@
+g = "start"
+names: [str; 2] = ["a", "b"]
+rows: [[str; 2]; 2] = [["c", "d"], ["e", "f"]]
+
+function change() -> str:
+    g = g + " and a much longer text so that the old one is freed"
+    names[0] = "another long text for the first element " + str(len(names[1]))
+    rows[0][0] = "another long text for the grid " + str(len(rows[1][1]))
+    return "x"
+
+function number() -> int:
+    s = change()
+    return 0
+
+function setup():
+    g = "made on the heap " + str(1)
+    names[0] = "made on the heap " + str(2)
+    rows[0][0] = "made on the heap " + str(3)
+
+struct Pair:
+    a: str
+    b: str
+
+    function take_text(self, t: str):
+        s = change()
+        print(t)
+
+function use(s: str):
+    x = change()
+    print(s)
+
+function generic<T>(s: T):
+    x = change()
+    print(s)
+
+function plain(s: str):
+    print(s)
+
+function identity(s: str) -> str:
+    return s
+
+function whole(all: [str; 2], other: str):
+    x = change()
+    print(all[0], other)
+
+function main():
+    setup()
+    l: List<str> = [g, change(), names[0], change()]
+    for x in l:
+        print(x)

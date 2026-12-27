@@ -1,0 +1,3 @@
+# cannot modify parameter 's'
+function f(s: str):
+    s = "x"

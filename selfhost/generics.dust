@@ -1,0 +1,53 @@
+struct Box<T>:
+    value: T
+
+    function get(self) -> T:
+        return self.value
+
+    function set(inout self, v: T):
+        self.value = v
+
+    function doubled(self) -> Box<T>:
+        return Box(value = self.value)
+
+struct Pair<A, B>:
+    first: A
+    second: B
+
+function identity<T>(x: T) -> T:
+    return x
+
+function sum_box(b: Box<int>) -> int:
+    return b.value
+
+function first_of<A, B>(p: Pair<A, B>) -> A:
+    return p.first
+
+function flip<A, B>(p: Pair<A, B>) -> Pair<B, A>:
+    return Pair(first = p.second, second = p.first)
+
+function main():
+    a = Box(value = 5)
+    b = Box(value = "hi")
+    print(a.value)
+    print(b.value)
+    p = Pair(first = 1, second = "x")
+    print(p.first)
+    print(p.second)
+    print(identity(42))
+    print(identity("ok"))
+    print(sum_box(Box(value = 9)))
+
+    print(first_of(p))
+    q = flip(p)
+    print(q.first)
+    print(q.second)
+
+    c = Box(value = 7)
+    print(c.get())
+    c.set(20)
+    print(c.get())
+    d = c.doubled()
+    print(d.get())
+    e = Box(value = "box of str")
+    print(e.get())

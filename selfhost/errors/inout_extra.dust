@@ -1,0 +1,6 @@
+function f(a: int):
+    pass
+
+function main():
+    x = 1
+    f(inout x)

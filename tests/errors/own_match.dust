@@ -1,0 +1,13 @@
+# cannot change or move 'm' while it is borrowed
+enum M:
+    Data(items: List<int>)
+    Empty
+
+function main():
+    m = M.Data([1])
+    match m:
+        case Data(items):
+            m = M.Empty
+            print(len(items))
+        case Empty:
+            pass

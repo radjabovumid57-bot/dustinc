@@ -1,0 +1,8 @@
+# cannot change or move 'a' while a 'for' loop is going through it
+function f(inout a: List<int>):
+    a.push(1)
+
+function main():
+    a: List<int> = [1, 2, 3]
+    for x in a:
+        f(inout a)

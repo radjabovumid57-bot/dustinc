@@ -1,0 +1,4 @@
+# 'for' needs a range (a..b), a list or an array, found i64
+function main():
+    for x in 5:
+        pass

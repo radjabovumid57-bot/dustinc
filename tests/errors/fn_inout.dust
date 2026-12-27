@@ -1,0 +1,6 @@
+# cannot be used as a value
+function bump(inout x: int):
+    x += 1
+
+function main():
+    f = bump

@@ -1,0 +1,8 @@
+import std.process
+
+function main():
+    print(len(process.args()))
+    print(process.exists(process.exe_path()))
+    print(process.exists("this-file-should-not-exist-xyz-123.txt"))
+    print(process.run([]))
+    print(process.run(["this-program-does-not-exist-xyz-123"]))

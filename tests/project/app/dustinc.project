@@ -1,0 +1,3 @@
+# Two packages deep: app uses shapes, which uses base.
+name = app
+depend = ../shapes

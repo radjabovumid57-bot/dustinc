@@ -1,0 +1,50 @@
+# Driver for the PS/2 keyboard. Each key press interrupts; the handler puts the
+# character into a queue and read() takes it out. Letters, digits and
+# punctuation without Shift; Enter and Backspace.
+import port
+
+extern "interrupts.h":
+    function interrupts_on(irq: i32, handler: function())
+    function interrupts_wait()
+
+# The character for each scan code from 0 up; "?" means none.
+constant KEYS = "??1234567890-=??qwertyuiop[]??asdfghjkl;'`?\\zxcvbnm,./??? "
+constant ROOM = 32
+
+# A ring: the handler only moves tail, read() only moves head.
+queue: [u8; ROOM] = [0; ROOM]
+head = 0
+tail = 0
+
+function character(code: int) -> u8:
+    if code == 0x1C:
+        return 10
+    if code == 0x0E:
+        return 8
+    if code >= len(KEYS):           # a key was released, or has no character
+        return 0
+    found = KEYS.byte(code)
+    if found == 63:                 # "?"
+        return 0
+    return found
+
+function on_key():
+    key = character(int(port.read(0x60)))
+    next = (tail + 1) % ROOM
+    if key != 0 and next != head:   # a full queue drops the key
+        queue[tail] = key
+        tail = next
+
+function init():
+    port.read(0x60)                 # a byte left over would block the interrupt
+    unsafe:
+        interrupts_on(1, on_key)
+
+# Waits for a character.
+function read() -> u8:
+    while head == tail:
+        unsafe:
+            interrupts_wait()
+    key = queue[head]
+    head = (head + 1) % ROOM
+    return key

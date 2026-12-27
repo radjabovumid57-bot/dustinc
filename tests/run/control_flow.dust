@@ -1,0 +1,40 @@
+function say(n: int) -> int:
+    print("say", n)
+    return n
+
+function bump(inout x: int) -> int:
+    x += 100
+    return x
+
+function pick(n: int) -> str:
+    while true:
+        if n > 0:
+            return "positive"
+        else:
+            return "other"
+
+function main():
+    grid = [[0; 3]; 3]
+    grid[say(1)][say(2)] = say(3)
+    grid[1][2] += bump(inout grid[1][2])
+    print(grid[1][2])
+
+    zero = 0
+    if zero != 0 and 10 / zero > 1:
+        print("no")
+    if zero == 0 or 10 / zero > 1:
+        print("short circuit")
+
+    for i in 0..10:
+        if i == 1:
+            continue
+        match i:
+            case 4:
+                break
+            case _:
+                print("i", i)
+
+    n = 0
+    while say(n) < 2:
+        n += 1
+    print(pick(n))

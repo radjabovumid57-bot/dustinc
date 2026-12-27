@@ -1,0 +1,12 @@
+# uses the global variable 'hits'
+hits = 0
+
+function count():
+    hits += 1
+
+function run(f: function()):
+    f()
+
+function main():
+    t = spawn run(count)
+    t.join()

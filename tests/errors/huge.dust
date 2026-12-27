@@ -1,0 +1,2 @@
+# too large for the stack
+a = [0; 100000000]

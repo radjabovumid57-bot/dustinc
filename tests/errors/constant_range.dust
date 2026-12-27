@@ -1,0 +1,6 @@
+# constant 'BIG' does not fit in u8
+constant BIG = 300
+
+function main():
+    x: u8 = BIG
+    print(x)

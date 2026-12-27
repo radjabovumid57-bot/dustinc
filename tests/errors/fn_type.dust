@@ -1,0 +1,9 @@
+# expected function(str) -> i64
+function one(x: int) -> int:
+    return x
+
+function use(f: function(str) -> int):
+    pass
+
+function main():
+    use(one)

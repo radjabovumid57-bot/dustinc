@@ -1,0 +1,110 @@
+# TCP connections. A connection is a number that can be given to another thread.
+import std.core
+
+extern "net.h":
+    function net_listen(port: i32, everyone: bool) -> i64
+    function net_port(listener: i64) -> i32
+    function net_accept(listener: i64) -> i64
+    function net_connect(host: str, port: i32) -> i64
+    function net_close(handle: i64)
+    function net_ready(handle: i64, milliseconds: i32) -> bool
+    function net_connect_within(host: str, port: i32, milliseconds: i32) -> i64
+    function net_udp(port: i32, everyone: bool) -> i64
+    function net_udp_client() -> i64
+    function net_peer(host: str, port: i32) -> i64
+    function net_sender(handle: i64) -> i64
+    function net_send_to(handle: i64, peer: i64, data: str, length: i64) -> bool
+
+# Accepts connections from this computer only; -1 if the port cannot be used.
+# Port 0 picks a free one.
+function listen(port: int) -> int:
+    unsafe:
+        return net_listen(i32(port), false)
+
+# Accepts connections from the whole network.
+function listen_public(port: int) -> int:
+    unsafe:
+        return net_listen(i32(port), true)
+
+function port(listener: int) -> int:
+    unsafe:
+        return int(net_port(listener))
+
+# Waits for someone to connect.
+function accept(listener: int) -> int:
+    unsafe:
+        return net_accept(listener)
+
+function connect(host: str, port: int) -> int:
+    unsafe:
+        return net_connect(host, i32(port))
+
+# The next bytes that arrive, at most 4096; Nothing when the other side is done.
+function receive(connection: int) -> core.Option<str>:
+    ok = false
+    text = __net_receive(connection, inout ok)
+    if ok:
+        return core.Option.Some(text)
+    return core.Option.Nothing
+
+# All of the text; false if the connection broke.
+function send(connection: int, text: str) -> bool:
+    return __net_send(connection, text)
+
+function close(handle: int):
+    unsafe:
+        net_close(handle)
+
+# True when accept() or receive() would not have to wait. Waits for that at most
+# `milliseconds`: 0 only looks, a negative number waits for ever.
+function ready(handle: int, milliseconds: int) -> bool:
+    unsafe:
+        return net_ready(handle, i32(milliseconds))
+
+# Like connect(), but gives up after `milliseconds`.
+function connect_within(host: str, port: int, milliseconds: int) -> int:
+    unsafe:
+        return net_connect_within(host, i32(port), i32(milliseconds))
+
+# ---- UDP: separate messages, which may be lost or arrive in another order ----
+
+# Receives from this computer only; port() tells the port if 0 was asked for.
+function udp(port: int) -> int:
+    unsafe:
+        return net_udp(i32(port), false)
+
+# Receives from the whole network.
+function udp_public(port: int) -> int:
+    unsafe:
+        return net_udp(i32(port), true)
+
+# For the side that sends first and waits for answers.
+function udp_client() -> int:
+    unsafe:
+        return net_udp_client()
+
+# An address to send to; -1 if the name is unknown.
+function peer(host: str, port: int) -> int:
+    unsafe:
+        return net_peer(host, i32(port))
+
+# At most 4096 bytes in one message.
+function send_to(socket: int, peer: int, text: str) -> bool:
+    unsafe:
+        return net_send_to(socket, peer, text, len(text))
+
+struct Datagram:
+    text: str
+    peer: int        # send_to(socket, peer, ...) answers
+
+# Waits for a message. Nothing if the socket cannot be read, or for a message
+# that is empty or longer than 4096 bytes.
+function receive_from(socket: int) -> core.Option<Datagram>:
+    who = -1
+    unsafe:
+        who = net_sender(socket)
+    match receive(socket):
+        case Some(text):
+            return core.Option.Some(Datagram(text = text, peer = who))
+        case Nothing:
+            return core.Option.Nothing

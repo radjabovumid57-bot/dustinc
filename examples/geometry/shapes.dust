@@ -1,0 +1,10 @@
+enum Shape:
+    Circle(radius: float)
+    Rect(width: float, height: float)
+
+function area(s: Shape) -> float:
+    match s:
+        case Circle(r):
+            return 3.14159265 * r * r
+        case Rect(w, h):
+            return w * h

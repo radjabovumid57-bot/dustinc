@@ -1,0 +1,3 @@
+# write the type
+function main():
+    c = Channel()

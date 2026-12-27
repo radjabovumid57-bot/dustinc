@@ -1,0 +1,46 @@
+# Time limits and UDP, over 127.0.0.1.
+import std.core
+import std.net
+
+function answer(socket: int, count: int):
+    for i in 0..count:
+        match net.receive_from(socket):
+            case Some(message):
+                net.send_to(socket, message.peer, "got " + message.text)
+            case Nothing:
+                pass
+
+function main():
+    listener = net.listen(0)
+    port = net.port(listener)
+    # Nobody has connected: waiting ends.
+    print(net.ready(listener, 0), net.ready(listener, 50))
+    connection = net.connect_within("127.0.0.1", port, 2000)
+    print(connection >= 0, net.ready(listener, 2000))
+    other = net.accept(listener)
+    print(net.ready(other, 50))
+    net.send(connection, "hi")
+    print(net.ready(other, 2000))
+    net.close(connection)
+    net.close(other)
+    net.close(listener)
+    print(net.connect_within("127.0.0.1", port, 3000), net.ready(-1, 10))
+
+    server = net.udp(0)
+    server_port = net.port(server)
+    client = net.udp_client()
+    print(server >= 0, server_port > 0, client >= 0)
+    worker = spawn answer(server, 3)
+    to = net.peer("127.0.0.1", server_port)
+    for i in 0..3:
+        sent = net.send_to(client, to, "сообщение " + str(i))
+        if net.ready(client, 3000):
+            match net.receive_from(client):
+                case Some(reply):
+                    print(sent, reply.text, reply.peer == to)
+                case Nothing:
+                    print("nothing")
+    worker.join()
+    print(net.ready(client, 0), net.send_to(client, -1, "x"), net.peer("127.0.0.1", 0))
+    net.close(server)
+    net.close(client)

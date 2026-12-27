@@ -1,0 +1,19 @@
+{
+  "scopeName": "source.dustinc",
+  "patterns": [
+    { "name": "comment.line.number-sign.dustinc", "match": "#.*$" },
+    {
+      "name": "string.quoted.double.dustinc", "begin": "\"", "end": "\"|$",
+      "patterns": [{ "name": "constant.character.escape.dustinc", "match": "\\\\." }]
+    },
+    { "name": "constant.numeric.dustinc", "match": "\\b(0x[0-9A-Fa-f_]+|0b[01_]+|[0-9][0-9_]*(\\.[0-9]+)?([eE][+-]?[0-9]+)?)\\b" },
+    { "name": "constant.language.dustinc", "match": "\\b(true|false)\\b" },
+    { "name": "keyword.control.dustinc", "match": "\\b(if|elif|else|while|for|in|return|break|continue|pass|match|case|unsafe|spawn)\\b" },
+    { "name": "keyword.other.dustinc", "match": "\\b(function|struct|class|enum|trait|import|extern|constant|inout|take)\\b" },
+    { "name": "keyword.operator.word.dustinc", "match": "\\b(and|or|not)\\b" },
+    { "name": "variable.language.dustinc", "match": "\\bself\\b" },
+    { "name": "support.type.dustinc", "match": "\\b(int|i8|i16|i32|i64|u8|u16|u32|u64|float|f32|f64|bool|str|string|List|Ptr|Task|Channel)\\b" },
+    { "name": "entity.name.function.dustinc", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\()" },
+    { "name": "entity.name.type.dustinc", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" }
+  ]
+}

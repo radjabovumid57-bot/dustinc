@@ -1,0 +1,8 @@
+import base
+
+function main():
+    p = base.make(3, 4)
+    print(p.x + p.y)
+    print(base.area(base.circle(2)))
+    print(base.area(base.square(5)))
+    print(base.area(base.Shape.Circle(r = 9)))

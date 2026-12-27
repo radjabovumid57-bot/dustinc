@@ -1,0 +1,9 @@
+# a pointer cannot be given to a thread
+function peek(p: Ptr<int>):
+    pass
+
+function main():
+    n = 1
+    unsafe:
+        t = spawn peek(address_of(n))
+        t.join()

@@ -1,0 +1,7 @@
+import lib.boxes
+
+function main():
+    a = boxes.wrap(5)
+    b = boxes.Box(value = "text")
+    c: boxes.Box<boxes.Box<int>> = boxes.Box(value = a)
+    print(a.get(), b.get(), c.value.get(), boxes.limit(c.value.value))

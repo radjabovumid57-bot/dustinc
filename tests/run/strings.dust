@@ -1,0 +1,70 @@
+name = "dust"
+
+class User:
+    name: string
+    tags: List<str>
+
+enum Answer:
+    Text(value: str)
+    None
+
+function greet(who: str) -> str:
+    return "Hello, " + who + "!"
+
+function keep(x: str) -> str:
+    return x
+
+function rename():
+    name = name + "inc"
+
+function shout(inout s: str):
+    s += "!"
+
+function swap<T>(inout a: T, inout b: T):
+    t = a
+    a = b
+    b = t
+
+function main():
+    a = greet("world")
+    b = a
+    a += " again"
+    print(a)
+    print(b, len(b))
+    print(str(42) + " " + str(u8(7)) + " " + str(-3) + " " + str(2.5) + " " + str(true))
+    print(a == b, b == "Hello, world!", keep(a) != a)
+    print(name, len(name))
+    rename()
+    print(name)
+    x = name
+    rename()
+    print(x, name)
+    words: List<str> = ["a", "b"]
+    words.push(words[0] + words[1])
+    words[0] = words[2]
+    shout(inout words[1])
+    for i in 0..len(words):
+        print(words[i])
+    u = User(name = "A" + "l", tags = [b])
+    v = u.clone()
+    v.name += "ex"
+    print(u.name, v.name, v.tags[0])
+    answers = [Answer.Text(str(1)); 3]
+    match answers[2]:
+        case Text(value):
+            copy = value
+            print(copy + value)
+        case None:
+            pass
+    p = "p"
+    q = "q"
+    swap(inout p, inout q)
+    print(p, q, str(p))
+    s = ""
+    for i in 0..5:
+        s += str(i)
+    s += s
+    print(s)
+    grid = [["a" + "b"; 2]; 2]
+    grid[1][0] += "c"
+    print(grid[0][0], grid[1][0])

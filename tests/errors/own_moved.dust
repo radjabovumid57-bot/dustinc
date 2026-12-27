@@ -1,0 +1,5 @@
+# 'a' is used after it was moved
+function main():
+    a: List<int> = [1]
+    b = a
+    print(len(a))

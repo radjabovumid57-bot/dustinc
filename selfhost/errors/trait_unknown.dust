@@ -1,0 +1,3 @@
+# unknown trait 'Nope'
+function f<T: Nope>(x: T):
+    pass

@@ -1,0 +1,65 @@
+# 3D into a hidden window: depth, light, the camera and a model from a file.
+import gfx
+import gfx3d
+
+function red(color: u32) -> int:
+    return int(color >> 16)
+
+function green(color: u32) -> int:
+    return int((color >> 8) & 255)
+
+function main():
+    print(gfx.open_hidden(64, 64))
+    near = gfx3d.cube(1.0, 0.0, 0.0)
+    far = gfx3d.cube(0.0, 1.0, 0.0)
+    print(gfx3d.size(near), gfx3d.mesh(), gfx3d.size(0))
+    gfx3d.camera(0.0, 0.0, 4.0, 0.0, 0.0, 0.0)
+    gfx3d.light(0.0, 0.0, 1.0, 0.25)
+
+    # The nearer cube hides the farther one, whichever is drawn first.
+    gfx.clear(0.0, 0.0, 1.0)
+    gfx3d.draw(near, 0.0, 0.0, 1.0)
+    gfx3d.draw(far, 0.0, 0.0, -1.0)
+    print(gfx.pixel(32, 32), gfx.pixel(1, 1))
+
+    # Lit from the front the face is bright; from behind only the ambient part.
+    gfx3d.light(0.0, 0.0, -1.0, 0.25)
+    gfx.clear(0.0, 0.0, 0.0)
+    gfx3d.draw(near, 0.0, 0.0, 0.0)
+    dim = red(gfx.pixel(32, 32))
+    print(dim > 55 and dim < 75)
+    gfx3d.light(0.0, 0.0, 1.0, 0.25)
+
+    # From the other side, the other cube is in front.
+    gfx.clear(0.0, 0.0, 0.0)
+    gfx3d.camera(0.0, 0.0, -4.0, 0.0, 0.0, 0.0)
+    gfx3d.light(0.0, 0.0, -1.0, 0.25)
+    gfx3d.draw(near, 0.0, 0.0, 1.0)
+    gfx3d.draw(far, 0.0, 0.0, -1.0)
+    print(red(gfx.pixel(32, 32)), green(gfx.pixel(32, 32)))
+
+    # Moving and scaling; 2D drawing afterwards is on top of everything.
+    gfx3d.camera(0.0, 0.0, 4.0, 0.0, 0.0, 0.0)
+    gfx3d.light(0.0, 0.0, 1.0, 0.25)
+    gfx.clear(0.0, 0.0, 0.0)
+    gfx3d.draw(near, 1.0, 0.0, 0.0)
+    print(red(gfx.pixel(32, 32)), red(gfx.pixel(46, 32)) > 200)
+    gfx3d.draw_turned(near, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0)
+    gfx.vertex(-0.2, -0.2, 0.0, 0.0, 1.0)
+    gfx.vertex(0.2, -0.2, 0.0, 0.0, 1.0)
+    gfx.vertex(0.0, 0.2, 0.0, 0.0, 1.0)
+    gfx.draw()
+    print(gfx.pixel(32, 32), red(gfx.pixel(4, 4)) > 200)
+
+    model = gfx3d.load("pyramid.obj", 1.0, 1.0, 0.0)
+    print(model != 0, gfx3d.size(model), gfx3d.load("missing.obj", 1.0, 1.0, 1.0))
+    gfx.clear(0.0, 0.0, 0.0)
+    gfx3d.draw(model, 0.0, 0.0, 0.0)
+    print(gfx.pixel(32, 32), gfx.pixel(1, 1))
+
+    ball = gfx3d.ball(16, 1.0, 1.0, 1.0)
+    gfx.clear(0.0, 0.0, 0.0)
+    gfx3d.light(1.0, 0.0, 0.3, 0.1)
+    gfx3d.draw_turned(ball, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0)
+    print(gfx3d.size(ball), red(gfx.pixel(42, 32)) > red(gfx.pixel(22, 32)) + 80)
+    gfx.close()

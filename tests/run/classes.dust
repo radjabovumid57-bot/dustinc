@@ -1,0 +1,27 @@
+class User:
+    name: string
+    age: int
+
+    function introduce():
+        print("Hello", self.name, self.age)
+
+    function birthday():
+        self.age += 1
+
+    function two_birthdays():
+        self.birthday()
+        self.birthday()
+
+class Team:
+    lead: User
+
+    function promote():
+        self.lead.two_birthdays()
+
+    function show():
+        self.lead.introduce()
+
+function main():
+    team = Team(lead = User(name = "Alex", age = 25))
+    team.promote()
+    team.show()

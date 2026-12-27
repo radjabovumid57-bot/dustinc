@@ -1,0 +1,64 @@
+# Every way out of a 'for' loop must free what the loop held, once.
+struct Box:
+    words: List<str>
+
+function make(n: int) -> List<str>:
+    out: List<str> = List()
+    for i in 0..n:
+        out.push("word" + str(i))
+    return out
+
+function box() -> Box:
+    return Box(words = make(3))
+
+function early(n: int) -> str:
+    for word in make(n):
+        if len(word) > 0:
+            return word.clone()
+    return "none"
+
+function from_field() -> str:
+    for word in box().words:
+        return word + "!"
+    return "none"
+
+function from_element() -> int:
+    total = 0
+    for word in [make(2), make(3)][1]:
+        total += len(word)
+    return total
+
+constant unused = 0
+greetings: [str; 2] = ["hi", "there"]
+
+function change():
+    greetings[0] = "a much longer text than before " + str(len(greetings[1]))
+
+function main():
+    greetings[0] = "first " + str(1)
+    for greeting in greetings:
+        change()
+        print(greeting)
+    print(greetings[0])
+    for round in 0..3:
+        print(early(3), from_field(), from_element())
+    for word in make(4):
+        if word == "word1":
+            continue
+        if word == "word3":
+            break
+        print(word)
+    for word in box().words:
+        for other in make(2):
+            joined = word + other
+            if other == "word1":
+                print(joined)
+                break
+    for word in ["a" + "b", "c" + "d"]:
+        print(word)
+    names: [str; 2] = ["x" + "y", "z" + "w"]
+    for name in names:
+        print(name)
+    names[0] = "new" + "er"
+    for name in names:
+        print(name)

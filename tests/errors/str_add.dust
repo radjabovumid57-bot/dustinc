@@ -1,0 +1,3 @@
+# expected str, found i64
+function main():
+    s = "a" + 1

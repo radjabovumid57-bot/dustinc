@@ -1,0 +1,10 @@
+# Raw builtins, not the std.process wrapper: this file is compared directly
+# against the stage binaries (selfhost/test.py), which read source/target
+# paths from stdin with no search directories, so it cannot "import std.*".
+function main():
+    print(__args_count())
+    print(__path_exists(__exe_path()))
+    print(__path_exists("this-file-should-not-exist-xyz-123.txt"))
+    empty: List<str> = []
+    print(__run_process(empty))
+    print(__run_process(["this-program-does-not-exist-xyz-123"]))

@@ -1,0 +1,9 @@
+struct Box<T>:
+    value: T
+
+    function get(self) -> T:
+        return self.value
+
+function main():
+    b = Box(value = 5)
+    print(b.missing())

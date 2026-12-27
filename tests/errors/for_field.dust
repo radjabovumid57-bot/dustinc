@@ -1,0 +1,8 @@
+# cannot change or move 'b' while a 'for' loop is going through it
+struct B:
+    l: List<int>
+
+function main():
+    b = B(l = [1, 2])
+    for x in b.l:
+        b.l.push(x)

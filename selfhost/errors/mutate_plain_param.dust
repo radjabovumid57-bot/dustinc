@@ -1,0 +1,10 @@
+struct Point:
+    x: int
+
+function bad(p: Point):
+    p.x = 5
+
+function main():
+    q = Point(x = 1)
+    bad(q)
+    print(q.x)

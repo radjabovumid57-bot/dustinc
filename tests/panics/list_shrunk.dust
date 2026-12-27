@@ -1,0 +1,7 @@
+# list index out of bounds
+function shrink(inout x: List<int>) -> int:
+    return x.pop()
+
+function main():
+    a: List<int> = [1, 2]
+    a[1] = shrink(inout a)

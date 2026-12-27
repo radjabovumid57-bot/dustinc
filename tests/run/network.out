@@ -1,0 +1,7 @@
+true true
+true echo привет 0
+true echo привет 1
+true echo привет 2
+true echo привет 3
+true echo привет 4
+-1 false

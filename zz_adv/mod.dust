@@ -1,0 +1,8 @@
+text = "start"
+
+function change():
+    text = text + " and a much longer text so that the old one is freed"
+
+function show(s: str):
+    change()
+    print(s)

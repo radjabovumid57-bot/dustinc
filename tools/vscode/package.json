@@ -1,0 +1,59 @@
+{
+  "name": "dustinc",
+  "displayName": "dustinc",
+  "description": "Highlighting and indentation for .dust files",
+  "version": "0.25.0",
+  "publisher": "dustinc",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "dustinc",
+        "aliases": [
+          "dustinc"
+        ],
+        "extensions": [
+          ".dust"
+        ],
+        "filenames": [
+          "dustinc.project"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dustinc",
+        "scopeName": "source.dustinc",
+        "path": "./syntaxes/dustinc.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "dustinc",
+      "properties": {
+        "dustinc.compiler": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to dustinc. Empty: build/Release/dustinc.exe above the file, else dustinc from PATH."
+        }
+      }
+    }
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:dustinc"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Checking runs the dustinc compiler found next to the code."
+    },
+    "virtualWorkspaces": false
+  }
+}

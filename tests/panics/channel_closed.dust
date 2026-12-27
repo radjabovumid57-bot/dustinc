@@ -1,0 +1,5 @@
+# send on a closed channel
+function main():
+    c: Channel<int> = Channel()
+    c.close()
+    c.send(1)

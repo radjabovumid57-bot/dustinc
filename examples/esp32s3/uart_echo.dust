@@ -1,0 +1,13 @@
+# Echo on UART1: TX = GPIO17, RX = GPIO18.
+import uart
+
+function main():
+    error = uart.open(1, 17, 18, 115200)
+    if error != 0:
+        print("uart error", error)
+        return
+    uart.write_text(1, "dustinc ready\n")
+    while true:
+        value = uart.read_byte(1, 1000)
+        if value >= 0:
+            uart.write_byte(1, u8(value))

@@ -1,0 +1,85 @@
+# A function without a name keeps copies of the variables it uses.
+import std.core
+
+function filter<T>(items: List<T>, keep: function(T) -> bool) -> List<T>:
+    result: List<T> = List()
+    for i in 0..len(items):
+        if keep(items[i]):
+            result.push(items[i])
+    return result
+
+function map<T, R>(items: List<T>, f: function(T) -> R) -> List<R>:
+    result: List<R> = List()
+    for i in 0..len(items):
+        result.push(f(items[i]))
+    return result
+
+function adder(n: int) -> function(int) -> int:
+    return function(x: int) -> int: x + n
+
+function greeter(name: str) -> function(str) -> str:
+    text = "hello, " + name
+    return function(end: str) -> str: text + end
+
+function apply_all(fs: List<function(int) -> int>, x: int) -> int:
+    for i in 0..len(fs):
+        f = fs[i]
+        x = f(x)
+    return x
+
+function send(out: Channel<str>, make: function(str) -> str):
+    out.send(make("?"))
+
+struct Button:
+    label: str
+    pressed: function() -> str
+
+function main():
+    limit = 3
+    numbers: List<int> = [1, 5, 2, 8, 3]
+    big = filter(numbers, function(x: int) -> bool: x > limit)
+    print(len(big), big[0], big[1])
+
+    # The value is the one at the moment of creation.
+    above = function(x: int) -> bool: x > limit
+    limit = 100
+    print(above(5), limit)
+
+    add5 = adder(5)
+    add7 = adder(7)
+    print(add5(1), add7(1), add5 == add5, add5 == add7, add5 != add7)
+    steps: List<function(int) -> int> = List()
+    for n in 1..4:
+        steps.push(function(x: int) -> int: x * 10 + n)
+    print(apply_all(steps, 0), apply_all(steps.clone(), 1))
+
+    hi = greeter("мир")
+    other = hi
+    print(hi("!"), other("."))
+    hi = greeter("you")
+    print(hi("!"), other("."))
+
+    words: List<str> = ["a", "bb"]
+    mark = "<"
+    marked = map(words, function(w: str) -> str: mark + w)
+    print(marked[0], marked[1])
+
+    # A closure inside a closure reaches the outer variables.
+    base = 1000
+    make = function(a: int) -> function(int) -> int: function(b: int) -> int: base + a + b
+    plus = make(20)
+    print(plus(3))
+
+    name = "ok"
+    button = Button(label = "b", pressed = function() -> str: name + " pressed")
+    press = button.pressed
+    print(press())
+    say = function(): print("said", name)
+    say()
+
+    out: Channel<str> = Channel()
+    message = ""
+    t = spawn send(out, hi)
+    if out.receive(inout message):
+        print(message)
+    t.join()

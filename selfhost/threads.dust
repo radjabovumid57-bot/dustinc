@@ -1,0 +1,68 @@
+# Adapted from tests/run/threads.dust: threads own what they are given;
+# join() waits and hands over the result. "constant" became a plain int,
+# since self-host does not have "constant" yet.
+
+class Report:
+    name: str
+    total: int
+
+function sum(from: int, to: int) -> int:
+    total = 0
+    for i in from..to:
+        total += i
+    return total
+
+function build(take numbers: List<int>, name: str) -> Report:
+    total = 0
+    for i in 0..len(numbers):
+        total += numbers[i]
+    return Report(name = name + "!", total = total)
+
+# Every thread allocates and frees many times.
+function words(count: int) -> str:
+    text = ""
+    for i in 0..count:
+        text += str(i % 10)
+    return text
+
+function shout(text: str):
+    print(text + "?")
+
+# A thread may start threads of its own.
+function nested(n: int) -> int:
+    left = spawn sum(0, n)
+    right = spawn sum(n, n * 2)
+    return left.join() + right.join()
+
+function spawn_count() -> int:
+    spawn = 3                      # spawn is an ordinary name elsewhere
+    return spawn
+
+function main():
+    workers = 8
+    tasks: List<Task<int>> = List()
+    for i in 0..workers:
+        tasks.push(spawn sum(i * 1000, (i + 1) * 1000))
+    total = 0
+    while len(tasks) > 0:
+        task = tasks.pop()
+        total += task.join()
+    print(total)
+
+    data: List<int> = [1, 2, 3, 4]
+    label = "list" + str(4)
+    report = spawn build(take data, label)
+    label += " changed"            # the thread has its own copy
+    done = report.join()
+    print(done.name, done.total, label)
+
+    a = spawn words(2000)
+    b = spawn words(3000)
+    print(len(a.join()), len(b.join()))
+
+    speaker = spawn shout("ready" + "")
+    speaker.join()
+    print(spawn_count(), nested(100))
+
+    # Never joined: waited for and freed at the end of its scope.
+    forgotten = spawn words(10)

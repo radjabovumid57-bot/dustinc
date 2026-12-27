@@ -1,0 +1,30 @@
+# The SysTick timer inside every Cortex-M, here 100 times a second.
+import clock
+import mmio
+
+extern "board.h":
+    function board_on(irq: i32, handler: function())
+    function board_wait()
+
+constant CTRL = 0xE000E010
+constant LOAD = 0xE000E014
+constant VALUE = 0xE000E018
+constant RATE = 100
+
+ticks = 0
+
+function on_tick():
+    ticks += 1
+
+function init():
+    unsafe:
+        board_on(-1, on_tick)
+    mmio.write(LOAD, u32(clock.SPEED / RATE - 1))
+    mmio.write(VALUE, 0)
+    mmio.write(CTRL, 7)             # processor clock, interrupt, on
+
+function sleep(milliseconds: int):
+    until = ticks + (milliseconds * RATE + 999) / 1000
+    while ticks < until:
+        unsafe:
+            board_wait()

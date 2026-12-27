@@ -1,0 +1,17 @@
+# Driver for the first serial port (16550 UART).
+import port
+
+constant COM1 = 0x3F8
+
+function init():
+    port.write(COM1 + 1, 0)       # no interrupts: we poll
+    port.write(COM1 + 3, 0x80)    # set the speed divisor...
+    port.write(COM1 + 0, 3)       # ...to 38400 baud
+    port.write(COM1 + 1, 0)
+    port.write(COM1 + 3, 0x03)    # 8 bits, no parity, one stop bit
+    port.write(COM1 + 2, 0xC7)    # FIFO on
+
+function put(byte: u8):
+    while port.read(COM1 + 5) & 0x20 == 0:
+        pass
+    port.write(COM1, byte)

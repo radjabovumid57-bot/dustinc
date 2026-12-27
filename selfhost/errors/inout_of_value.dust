@@ -1,0 +1,5 @@
+function f(inout a: int):
+    a = 2
+
+function main():
+    f(inout 5)

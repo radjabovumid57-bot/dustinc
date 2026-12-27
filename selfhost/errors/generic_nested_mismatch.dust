@@ -1,0 +1,9 @@
+struct Pair<A, B>:
+    first: A
+    second: B
+
+function first_of<A, B>(p: Pair<A, B>) -> A:
+    return p.first
+
+function main():
+    print(first_of(5))

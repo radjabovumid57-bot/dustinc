@@ -1,0 +1,49 @@
+# A turning cube and a ball. Arrows or dragging walk the camera around, Escape
+# quits.
+#   python tools/android.py install examples/gfx/scene3d.dust --landscape
+#   dustinc run examples/gfx/scene3d.dust --sdk sdk/gfx
+import gfx
+import gfx3d
+import std.math
+
+struct Scene:
+    ground: u32
+    cube: u32
+    ball: u32
+
+function build() -> Scene:
+    return Scene(ground = gfx3d.floor(10.0, 0.25, 0.45, 0.30), cube = gfx3d.cube(0.95, 0.60, 0.20), ball = gfx3d.ball(24, 0.35, 0.55, 0.95))
+
+function frame(scene: Scene, angle: f64, time: f64):
+    gfx.clear(0.08, 0.10, 0.18)
+    gfx3d.camera(math.sin(angle) * 5.0, 2.6, math.cos(angle) * 5.0, 0.0, 0.4, 0.0)
+    gfx3d.draw(scene.ground, 0.0, 0.0, 0.0)
+    gfx3d.draw_turned(scene.cube, -1.0, 0.8, 0.0, time * 0.7, time, 0.0, 1.2)
+    gfx3d.draw(scene.ball, 1.2, 0.6 + math.max(math.sin(time * 2.0), -math.sin(time * 2.0)) * 0.8, 0.0)
+    gfx.text("Ведите пальцем или жмите стрелки", -0.97, 0.97, 18, 0.9, 0.9, 0.9)
+
+function main():
+    if not gfx.open("3D", 800, 600):
+        print("cannot open an OpenGL 3.3 window")
+        return
+    scene = build()
+    angle = 0.4
+    before = gfx.time()
+    grabbed = false
+    last = 0.0
+    while gfx.poll() and not gfx.key(gfx.ESCAPE):
+        now = gfx.time()
+        dt = now - before
+        before = now
+        if gfx.key(37):
+            angle -= 1.5 * dt
+        if gfx.key(39):
+            angle += 1.5 * dt
+        if gfx.mouse_down():
+            if grabbed:
+                angle -= (gfx.mouse_x() - last) * 2.0
+            last = gfx.mouse_x()
+        grabbed = gfx.mouse_down()
+        frame(scene, angle, now)
+        gfx.present()
+    gfx.close()

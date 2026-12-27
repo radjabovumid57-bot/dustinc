@@ -1,0 +1,4 @@
+# cannot move out of a field or element
+function main():
+    a: List<List<int>> = [[1]]
+    b = a[0]

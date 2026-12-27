@@ -1,0 +1,43 @@
+trait Show:
+    function show() -> str
+
+trait Same:
+    function same(other: Self) -> bool
+
+class User:
+    name: str
+
+    function show() -> str:
+        return "User " + self.name
+
+    function same(other: User) -> bool:
+        return self.name == other.name
+
+struct Point:
+    x: int
+
+    function show(self) -> str:
+        return "Point " + str(self.x)
+
+function describe<T: Show>(item: T) -> str:
+    return "[" + item.show() + "]"
+
+function both<T: Show + Same>(a: T, b: T):
+    if a.same(b):
+        print("same", a.show())
+    else:
+        print("different", a.show(), b.show())
+
+class Box<T: Show>:
+    item: T
+
+    function show() -> str:
+        return "Box of " + self.item.show()
+
+function main():
+    u = User(name = "Alex")
+    print(describe(u))
+    print(describe(Point(x = 3)))
+    both(u, u)
+    both(u, User(name = "Sam"))
+    print(describe(Box(item = Point(x = 9))))

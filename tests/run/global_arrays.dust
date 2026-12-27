@@ -1,0 +1,21 @@
+# Arrays with literal values can be module variables and constants.
+constant PRIMES = [2, 3, 5, 7]
+constant NAMES = ["one", "two"]
+ZEROS: [u8; 300] = [0; 300]
+ratios = [0.5, -1.5]
+flags = [true; 3]
+grid = [[1, -2], [3, 4]]
+
+function fill():
+    for i in 0..len(ZEROS):
+        ZEROS[i] = u8(i % 200)
+    grid[1][0] += 10
+    flags[1] = false
+
+function main():
+    total = 0
+    for i in 0..len(PRIMES):
+        total += PRIMES[i]
+    print(total, NAMES[1], ratios[0] + ratios[1])
+    fill()
+    print(ZEROS[299], grid[0][1], grid[1][0], flags[0], flags[1])

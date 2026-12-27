@@ -1,0 +1,19 @@
+import std.core
+import std.io
+import std.strings
+
+function main():
+    name = input("name? ")
+    print("hello", name)
+    total = 0
+    while true:
+        match io.read_line():
+            case Some(line):
+                match strings.parse_int(line):
+                    case Some(n):
+                        total += n
+                    case Nothing:
+                        print("skip", line)
+            case Nothing:
+                break
+    print("total", total)

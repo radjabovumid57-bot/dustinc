@@ -1,0 +1,3653 @@
+# A compiler for a part of dustinc, written in that same part: it compiles itself.
+#   echo "program.dust" and "out.c" on two lines of input; see selfhost/test.py
+#
+# It reads the tokens once to learn the structs and the functions, then again to
+# write C. No tree is built. It checks types, but not moves, and never frees
+# memory.
+
+extern "stdlib.h":
+    function exit(code: i32)
+
+struct Token:
+    kind: str       # name int str op nl indent dedent eof
+    text: str
+    line: int
+
+struct Param:
+    name: str
+    type: str
+    mode: str       # "" read, inout, take
+    line: int       # where the type is written, for a later error
+    file: str
+
+struct Func:
+    name: str
+    params: List<Param>
+    result: str
+
+struct Variant:
+    name: str
+    first: int      # its first field among the fields of the enum
+    count: int
+
+# A struct, or an enum: then `variants` is not empty and `fields` holds the
+# fields of all of them, one after another.
+struct Record:
+    name: str
+    fields: List<Param>
+    variants: List<Variant>
+
+struct Var:
+    name: str
+    type: str
+    cname: str
+    by_ref: bool
+    writable: bool
+    declare: bool   # a local, to be declared at the top of its function
+    visible: bool   # false once its block has ended
+    bound: bool     # named by 'case': it can only be read, and never dropped
+                    # (it is a shallow copy of a field of the matched value)
+    moved: bool     # its value now belongs elsewhere: not read, not dropped
+
+struct Value:
+    code: str
+    type: str
+    place: bool     # stored somewhere, so that it can be changed or moved
+    writable: bool
+    root: str       # the variable's name, when it is the whole variable
+
+struct Source:
+    module: str          # "" for the main file, else the alias it is imported as
+    file: str
+    tokens: List<Token>
+    aliases: List<str>   # modules this one file imports
+
+# One 'function' found inside a generic struct's body: read once more, T
+# bound to real types, the first time the struct is instantiated at them.
+struct GenericMethod:
+    name: str
+    sig_pos: int         # at the '(' of its parameter list
+
+# An uninstantiated 'struct Name<T, ...>'. Its fields are read once more, with
+# T bound to a real type, the first time the program uses it at that type.
+struct GenericStruct:
+    name: str            # qualified, as struct names are: "shapes.Box"
+    type_params: List<str>
+    bounds: List<List<str>>  # trait names required of each type param, same order
+    line: int            # of its own name, for an unknown trait in a bound
+    module: str
+    file: str
+    tokens: List<Token>     # the whole file it was declared in
+    modules: List<str>      # that file's own imports
+    body_pos: int            # just after '<indent>': where the fields start
+    raw_fields: List<Param>  # name and first type token, for deducing T from a value given to it
+    methods: List<GenericMethod>
+
+# An uninstantiated 'function name<T, ...>(...)'. Compiled afresh, once per
+# combination of real types it is used at.
+struct GenericFunc:
+    name: str
+    type_params: List<str>
+    bounds: List<List<str>>  # trait names required of each type param, same order
+    line: int            # of its own name, for an unknown trait in a bound
+    module: str
+    file: str
+    tokens: List<Token>
+    modules: List<str>
+    sig_pos: int             # at the '(' of its parameter list
+    raw_params: List<Param>  # name and first type token, for deducing T from an argument
+
+# 'trait Name: function method(...) -> type ...': only signatures, no bodies.
+# A type satisfies it if it has every method, with the same signature once
+# 'Self' is read as that type. Checked only where a bound names it.
+struct TraitMethod:
+    name: str
+    params: List<Param>  # self excluded; a type may be "Self", read literally
+    result: str
+
+struct TraitDecl:
+    name: str             # qualified
+    methods: List<TraitMethod>
+
+# A distinct 'function(T, ...) -> R' type seen so far: registered once, so
+# its C typedef and generic helpers (drop/clone/call/cmp) are written once.
+struct FuncSig:
+    type: str          # canonical: "function(int,bool)->str"
+    params: List<str>
+    result: str
+
+# One 'function(...)...: expr' literal in the source. Its own generated C
+# function takes the values it captures as its first parameters, then its
+# own declared ones (mirroring the main compiler); 'captures' is built up
+# while its body compiles, by 'capture_from'.
+struct Lambda:
+    name: str              # its own generated C function, e.g. "Ldust_3"
+    func_type: str         # canonical, without the captures: what it IS
+    captured_names: List<str>
+    captured_types: List<str>
+    captured_cnames: List<str>
+    params: List<Param>    # its own declared parameters only
+    result: str
+
+# While a lambda's body is compiling: the enclosing scope's vars at the
+# moment it started (so a free name can be found there), and what it has
+# captured from it so far, in the order first used.
+struct ClosureCtx:
+    outer_vars: List<Var>
+    captured_names: List<str>
+    captured_types: List<str>
+    captured_cnames: List<str>
+
+struct State:
+    tokens: List<Token>
+    pos: int
+    funcs: List<Func>
+    records: List<Record>
+    lists: List<str>    # element types of every list used, inner ones first
+    vars: List<Var>
+    body: List<str>
+    loops: int
+    file: str
+    result: str         # of the function being compiled
+    depth: int          # loops around the current statement
+    breaks: int
+    last_breaks: int
+    matches: int
+    modules: List<str>  # aliases the file now being read or compiled imports
+    sources: List<Source>  # every file collected, for the second reading
+    loading: List<str>  # file paths being loaded now, to catch import cycles
+    loaded: List<str>   # file paths already loaded
+    dir: str            # directory of the main file; imports are relative to it
+    current_module: str # "" in the main file, else its own alias
+    loop_marks: List<int>  # how many vars existed where each active loop began
+    generic_structs: List<GenericStruct>
+    generic_funcs: List<GenericFunc>
+    traits: List<TraitDecl>
+    type_param_names: List<str>   # bound while reading a template: its own T, U, ...
+    type_param_values: List<str>  # ... bound to these real types, same order
+    out: List<str>       # the C of every function body written so far
+    lits: int            # how many [a, b, c] literals compiled so far, for its temp name
+    funcsigs: List<FuncSig>  # every distinct function(...)->... type seen
+    lambdas: List<Lambda>    # every function(...)...: expr literal compiled
+    closures: List<ClosureCtx>  # lambda bodies now compiling, outermost first
+    tasks: List<str>     # result types of every Task<R> used, R itself
+    channels: List<str>  # element types of every Channel<T> used
+    spawned: List<int>   # s.funcs indices already given a spawn helper
+    search: List<str>    # extra roots tried when a module is not beside the main file
+
+# ---- reading tokens ----
+
+function is_letter(c: u8) -> bool:
+    return (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 95
+
+function is_digit(c: u8) -> bool:
+    return c >= 48 and c <= 57
+
+function add_token(inout tokens: List<Token>, kind: str, text: str, line: int):
+    tokens.push(Token(kind = kind, text = text, line = line))
+
+function lex(text: str, inout tokens: List<Token>):
+    indents: List<int> = List()
+    indents.push(0)
+    pos = 0
+    line = 1
+    depth = 0
+    start = true
+    total = len(text)
+    while pos < total:
+        if start and depth == 0:
+            spaces = 0
+            while pos < total and text.byte(pos) == 32:
+                pos += 1
+                spaces += 1
+            if pos >= total:
+                break
+            c = text.byte(pos)
+            if c == 10 or c == 13 or c == 35:
+                while pos < total and text.byte(pos) != 10:
+                    pos += 1
+                pos += 1
+                line += 1
+                continue
+            if spaces > indents[len(indents) - 1]:
+                indents.push(spaces)
+                add_token(inout tokens, "indent", "<indent>", line)
+            while spaces < indents[len(indents) - 1]:
+                indents.pop()
+                add_token(inout tokens, "dedent", "<dedent>", line)
+            start = false
+        c = text.byte(pos)
+        if c == 10:
+            if depth == 0:
+                add_token(inout tokens, "nl", "<nl>", line)
+                start = true
+            pos += 1
+            line += 1
+        elif c == 32 or c == 13 or c == 9:
+            pos += 1
+        elif c == 35:
+            while pos < total and text.byte(pos) != 10:
+                pos += 1
+        elif is_letter(c):
+            first = pos
+            while pos < total and (is_letter(text.byte(pos)) or is_digit(text.byte(pos))):
+                pos += 1
+            add_token(inout tokens, "name", text.slice(first, pos), line)
+        elif is_digit(c):
+            first = pos
+            while pos < total and is_digit(text.byte(pos)):
+                pos += 1
+            if pos + 1 < total and text.byte(pos) == 46 and is_digit(text.byte(pos + 1)):
+                pos += 1
+                while pos < total and is_digit(text.byte(pos)):
+                    pos += 1
+                add_token(inout tokens, "float", text.slice(first, pos), line)
+            else:
+                add_token(inout tokens, "int", text.slice(first, pos), line)
+        elif c == 34:
+            first = pos
+            pos += 1
+            while pos < total and text.byte(pos) != 34:
+                if text.byte(pos) == 92:
+                    pos += 1
+                pos += 1
+            if pos >= total:
+                # no closing quote: compile() reports it
+                add_token(inout tokens, "bad", "text without its closing quote", line)
+                break
+            pos += 1
+            add_token(inout tokens, "str", text.slice(first, pos), line)
+        else:
+            two = ""
+            if pos + 1 < total:
+                two = text.slice(pos, pos + 2)
+            if two == "==" or two == "!=" or two == "<=" or two == ">=" or two == "+=" or two == "-=" or two == "->" or two == "..":
+                add_token(inout tokens, "op", two, line)
+                pos += 2
+            else:
+                if c == 40 or c == 91:
+                    depth += 1
+                if c == 41 or c == 93:
+                    depth -= 1
+                add_token(inout tokens, "op", chr(c), line)
+                pos += 1
+    add_token(inout tokens, "nl", "<nl>", line)
+    while len(indents) > 1:
+        indents.pop()
+        add_token(inout tokens, "dedent", "<dedent>", line)
+    # a few more than one, so that looking ahead never leaves the list
+    for i in 0..3:
+        add_token(inout tokens, "eof", "<eof>", line)
+
+# ---- moving through the tokens ----
+
+function peek(s: State) -> str:
+    return s.tokens[s.pos].text
+
+function kind(s: State) -> str:
+    return s.tokens[s.pos].kind
+
+function line_of(s: State) -> str:
+    return str(s.tokens[s.pos].line)
+
+function fail(s: State, message: str):
+    # a mistake found at the end of a line belongs to that line
+    at = s.pos
+    if at > 0 and (s.tokens[at].kind == "nl" or s.tokens[at].kind == "dedent" or s.tokens[at].kind == "indent"):
+        at -= 1
+    fail_at(s.file, s.tokens[at].line, message)
+
+function next(inout s: State) -> str:
+    if s.tokens[s.pos].kind == "eof":
+        fail(s, "the file ends too early")
+    text = s.tokens[s.pos].text
+    s.pos += 1
+    return text
+
+function accept(inout s: State, text: str) -> bool:
+    if s.tokens[s.pos].text == text:
+        s.pos += 1
+        return true
+    return false
+
+# 'class' is just another spelling of 'struct' (as in the main compiler).
+function accept_struct_kw(inout s: State) -> bool:
+    if accept(inout s, "struct"):
+        return true
+    return accept(inout s, "class")
+
+function expect(inout s: State, text: str):
+    if not accept(inout s, text):
+        fail(s, "expected " + text)
+
+function skip_lines(inout s: State):
+    while peek(s) == "<nl>":
+        s.pos += 1
+
+# ---- types ----
+
+function is_list(type: str) -> bool:
+    return len(type) > 5 and type.slice(0, 5) == "List<"
+
+function element(type: str) -> str:
+    return type.slice(5, len(type) - 1)
+
+# "Pair<A,B>" is "Pair" with args ["A", "B"]; a plain name ("int", "T") has
+# no "<" and so no args. Used to match a generic template's own field/param
+# type against a real type nested inside it, for deducing its type params.
+function type_head(type: str) -> str:
+    for i in 0..len(type):
+        if type.byte(i) == 60:
+            return type.slice(0, i)
+    return type
+
+function type_args(type: str) -> List<str>:
+    out: List<str> = List()
+    start = -1
+    for i in 0..len(type):
+        if type.byte(i) == 60:
+            start = i + 1
+            break
+    if start < 0:
+        return out
+    depth = 0
+    piece = start
+    for i in start..(len(type) - 1):
+        b = type.byte(i)
+        if b == 60 or b == 40:
+            depth += 1
+        elif b == 62 or b == 41:
+            depth -= 1
+        elif b == 44 and depth == 0:
+            out.push(type.slice(piece, i))
+            piece = i + 1
+    out.push(type.slice(piece, len(type) - 1))
+    return out
+
+# "function(int,bool)->str": a function value's type, always written with
+# its result (void if none was given), so the string is canonical.
+function is_function_type(type: str) -> bool:
+    return len(type) > 9 and type.slice(0, 9) == "function("
+
+# The index, in a "function(...)->..." type, of the ')' matching the '('
+# right after "function".
+function function_close_paren(type: str) -> int:
+    depth = 0
+    for i in 8..len(type):
+        b = type.byte(i)
+        if b == 40:
+            depth += 1
+        elif b == 41:
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(type) - 1
+
+function function_params(type: str) -> List<str>:
+    close = function_close_paren(type)
+    inside = type.slice(9, close)
+    out: List<str> = List()
+    if len(inside) == 0:
+        return out
+    depth = 0
+    piece = 0
+    for i in 0..len(inside):
+        b = inside.byte(i)
+        if b == 60 or b == 40:
+            depth += 1
+        elif b == 62 or b == 41:
+            depth -= 1
+        elif b == 44 and depth == 0:
+            out.push(inside.slice(piece, i))
+            piece = i + 1
+    out.push(inside.slice(piece, len(inside)))
+    return out
+
+function function_result(type: str) -> str:
+    close = function_close_paren(type)
+    return type.slice(close + 3, len(type))
+
+function is_task(type: str) -> bool:
+    return len(type) > 5 and type.slice(0, 5) == "Task<"
+
+function task_result(type: str) -> str:
+    return type.slice(5, len(type) - 1)
+
+function is_channel(type: str) -> bool:
+    return len(type) > 8 and type.slice(0, 8) == "Channel<"
+
+function channel_elem(type: str) -> str:
+    return type.slice(8, len(type) - 1)
+
+# A dotted name ("mod.Point"), or an instantiated generic's ("Box<int>",
+# "identity<str,int>"), as a C identifier.
+function c_ident(name: str) -> str:
+    out = ""
+    for i in 0..len(name):
+        c = name.byte(i)
+        if c == 46 or c == 60 or c == 62 or c == 44 or c == 40 or c == 41 or c == 45:
+            out += "_"
+        else:
+            out += chr(c)
+    return out
+
+function mangle(type: str) -> str:
+    if is_list(type):
+        return "L_" + mangle(element(type))
+    return c_ident(type)
+
+# The C call that frees a value of this owning type (a List<T>, a closure,
+# or a struct/enum built from one), once it is known nothing else needs it.
+function drop_call(type: str, expr: str) -> str:
+    if is_list(type):
+        return mangle(type) + "_drop(" + expr + ")"
+    if is_function_type(type):
+        return "F_" + c_ident(type) + "_drop(" + expr + ")"
+    if is_task(type):
+        return "J_" + c_ident(type) + "_drop(" + expr + ")"
+    if is_channel(type):
+        return "H_" + c_ident(type) + "_drop(" + expr + ")"
+    return "T_" + c_ident(type) + "_drop(" + expr + ")"
+
+# The C call that deep-copies a value of this owning type.
+function clone_call(type: str, expr: str) -> str:
+    if is_list(type):
+        return mangle(type) + "_clone(" + expr + ")"
+    if is_function_type(type):
+        return "F_" + c_ident(type) + "_clone(" + expr + ")"
+    if is_task(type):
+        return "J_" + c_ident(type) + "_clone(" + expr + ")"
+    if is_channel(type):
+        return "H_" + c_ident(type) + "_clone(" + expr + ")"
+    return "T_" + c_ident(type) + "_clone(" + expr + ")"
+
+function ctype(type: str) -> str:
+    if type == "int":
+        return "I"
+    if type == "u8" or type == "bool":
+        return "int"
+    if type == "float":
+        return "double"
+    if type == "f32":
+        return "float"
+    if type == "str":
+        return "Str"
+    if type == "void":
+        return "void"
+    if is_list(type):
+        return mangle(type) + "*"
+    if is_function_type(type):
+        return "F_" + c_ident(type)
+    if is_task(type):
+        return "J_" + c_ident(type)
+    if is_channel(type):
+        return "H_" + c_ident(type)
+    return "T_" + c_ident(type)
+
+function use_list(inout s: State, type: str):
+    for i in 0..len(s.lists):
+        if s.lists[i] == type:
+            return
+    s.lists.push(type)
+
+function use_task(inout s: State, result: str):
+    for i in 0..len(s.tasks):
+        if s.tasks[i] == result:
+            return
+    s.tasks.push(result)
+
+function use_channel(inout s: State, elem: str):
+    for i in 0..len(s.channels):
+        if s.channels[i] == elem:
+            return
+    s.channels.push(elem)
+
+function build_function_type(params: List<str>, result: str) -> str:
+    out = "function("
+    for i in 0..len(params):
+        if i > 0:
+            out += ","
+        out += params[i]
+    out += ")->" + result
+    return out
+
+function funcsig_index(s: State, type: str) -> int:
+    for i in 0..len(s.funcsigs):
+        if s.funcsigs[i].type == type:
+            return i
+    return -1
+
+# Registers a distinct function(...)->... type the first time it is used,
+# so its C typedef and generic helpers are written once; returns its name.
+function use_function_type(inout s: State, params: List<str>, result: str) -> str:
+    type = build_function_type(params, result)
+    if funcsig_index(s, type) < 0:
+        s.funcsigs.push(FuncSig(type = type, params = params.clone(), result = result))
+    return type
+
+function parse_function_type(inout s: State) -> str:
+    expect(inout s, "(")
+    params: List<str> = List()
+    while not accept(inout s, ")"):
+        params.push(parse_type(inout s))
+        accept(inout s, ",")
+    result = "void"
+    if accept(inout s, "->"):
+        result = parse_type(inout s)
+    return use_function_type(inout s, params, result)
+
+function parse_type(inout s: State) -> str:
+    name = next(inout s)
+    if name == "f64":
+        name = "float"
+    if name == "function":
+        return parse_function_type(inout s)
+    bound = substitute(s, name)
+    if bound != name:
+        return bound
+    if name == "List":
+        expect(inout s, "<")
+        inner = parse_type(inout s)
+        expect(inout s, ">")
+        use_list(inout s, inner)
+        return "List<" + inner + ">"
+    if name == "Task":
+        expect(inout s, "<")
+        result = parse_type(inout s)
+        expect(inout s, ">")
+        use_task(inout s, result)
+        return "Task<" + result + ">"
+    if name == "Channel":
+        expect(inout s, "<")
+        elem = parse_type(inout s)
+        expect(inout s, ">")
+        use_channel(inout s, elem)
+        return "Channel<" + elem + ">"
+    if is_module(s, name) and peek(s) == ".":
+        expect(inout s, ".")
+        return name + "." + next(inout s)
+    qname = qualify(s, name)
+    gi = generic_struct_index(s, qname)
+    if gi >= 0 and peek(s) == "<":
+        return instantiate_struct(inout s, gi, read_type_args(inout s, qname, len(s.generic_structs[gi].type_params)))
+    return qname
+
+# "<type, type, ...>", checked against how many a generic needs.
+function read_type_args(inout s: State, name: str, wanted: int) -> List<str>:
+    expect(inout s, "<")
+    args: List<str> = List()
+    while not accept(inout s, ">"):
+        args.push(parse_type(inout s))
+        accept(inout s, ",")
+    if len(args) != wanted:
+        fail(s, name + " needs " + str(wanted) + " type argument(s)")
+    return args
+
+function record_index(s: State, name: str) -> int:
+    for i in 0..len(s.records):
+        if s.records[i].name == name:
+            return i
+    return -1
+
+function func_index(s: State, name: str) -> int:
+    for i in 0..len(s.funcs):
+        if s.funcs[i].name == name:
+            return i
+    return -1
+
+function var_index(s: State, name: str) -> int:
+    found = -1
+    for i in 0..len(s.vars):
+        if s.vars[i].visible and s.vars[i].name == name:
+            found = i
+    return found
+
+function known_type(s: State, type: str) -> bool:
+    if is_list(type):
+        return known_type(s, element(type))
+    if is_function_type(type):
+        params = function_params(type)
+        for i in 0..len(params):
+            if not known_type(s, params[i]):
+                return false
+        return known_type(s, function_result(type))
+    if is_task(type):
+        return known_type(s, task_result(type))
+    if is_channel(type):
+        return known_type(s, channel_elem(type))
+    return type == "int" or type == "u8" or type == "bool" or type == "str" or type == "float" or type == "f32" or type == "void" or record_index(s, type) >= 0
+
+function check_type(s: State, type: str):
+    if not known_type(s, type):
+        fail(s, "unknown type '" + type + "'")
+
+# ---- modules ----
+
+function dirname(path: str) -> str:
+    last = -1
+    for i in 0..len(path):
+        c = path.byte(i)
+        if c == 47 or c == 92:
+            last = i
+    if last < 0:
+        return "."
+    return path.slice(0, last)
+
+# The last dotted part of "a.b.c" names what it is imported as: "c".
+function alias_of(name: str) -> str:
+    last = 0
+    for i in 0..len(name):
+        if name.byte(i) == 46:
+            last = i + 1
+    return name.slice(last, len(name))
+
+# "a.b.c" under some root is read from "<root>/a/b/c.dust".
+function module_path(root: str, name: str) -> str:
+    path = root
+    start = 0
+    n = len(name)
+    for i in 0..n:
+        if name.byte(i) == 46:
+            path += "/" + name.slice(start, i)
+            start = i + 1
+    return path + "/" + name.slice(start, n) + ".dust"
+
+# Beside the main file first (kept, even if it also exists under a search
+# root, so a program's own same-named file always wins), then each extra
+# root in turn (library_root, --sdk-style directories); the sibling path if
+# none exist, so the caller's error still names a real-looking place.
+function find_module_path(s: State, name: str) -> str:
+    sibling = module_path(s.dir, name)
+    if __path_exists(sibling):
+        return sibling
+    for i in 0..len(s.search):
+        path = module_path(s.search[i], name)
+        if __path_exists(path):
+            return path
+    return sibling
+
+function is_module(s: State, name: str) -> bool:
+    for i in 0..len(s.modules):
+        if s.modules[i] == name:
+            return true
+    return false
+
+function qualified_already(name: str) -> bool:
+    for i in 0..len(name):
+        if name.byte(i) == 46:
+            return true
+    return false
+
+# A struct, enum or function declared inside a module is kept under a name
+# like "shapes.area", so that two modules may each have their own "area".
+# Plain code written inside that same module still just says "area": this
+# gives that bare name its module's prefix back, unless it is already a
+# primitive type or already written with a dot (an explicit "mod.name").
+function qualify(s: State, name: str) -> str:
+    if s.current_module == "" or qualified_already(name):
+        return name
+    if name == "int" or name == "u8" or name == "bool" or name == "str" or name == "void" or name == "float" or name == "f32":
+        return name
+    return s.current_module + "." + name
+
+function fail_at(file: str, line: int, message: str):
+    print(file + ":" + str(line) + ": error: " + message)
+    unsafe:
+        exit(1)
+
+# ---- first reading: structs and functions ----
+
+function skip_block(inout s: State):
+    skip_lines(inout s)
+    if not accept(inout s, "<indent>"):
+        return
+    depth = 1
+    while depth > 0:
+        word = next(inout s)
+        if word == "<indent>":
+            depth += 1
+        elif word == "<dedent>":
+            depth -= 1
+
+function collect_enum(inout s: State):
+    name = next(inout s)
+    expect(inout s, ":")
+    skip_lines(inout s)
+    expect(inout s, "<indent>")
+    fields: List<Param> = List()
+    variants: List<Variant> = List()
+    while not accept(inout s, "<dedent>"):
+        variant = next(inout s)
+        for i in 0..len(variants):
+            if variants[i].name == variant:
+                fail(s, "variant '" + variant + "' is declared twice")
+        first = len(fields)
+        if accept(inout s, "("):
+            while not accept(inout s, ")"):
+                field = next(inout s)
+                expect(inout s, ":")
+                loc_line = s.tokens[s.pos].line
+                loc_file = s.file
+                type = parse_type(inout s)
+                fields.push(Param(name = variant + "_" + field, type = type, mode = "", line = loc_line, file = loc_file))
+                accept(inout s, ",")
+        variants.push(Variant(name = variant, first = first, count = len(fields) - first))
+        skip_lines(inout s)
+    qname = qualify(s, name)
+    if record_index(s, qname) >= 0:
+        fail(s, "type '" + name + "' is defined twice")
+    s.records.push(Record(name = qname, fields = fields, variants = variants))
+
+function is_enum(s: State, type: str) -> bool:
+    ri = record_index(s, type)
+    return ri >= 0 and len(s.records[ri].variants) > 0
+
+# Whether no variant of the enum carries values.
+function is_plain(s: State, type: str) -> bool:
+    ri = record_index(s, type)
+    return len(s.records[ri].fields) == 0
+
+function variant_index(s: State, ri: int, name: str) -> int:
+    for i in 0..len(s.records[ri].variants):
+        if s.records[ri].variants[i].name == name:
+            return i
+    return -1
+
+# A method's signature, inside a struct body: 'self' or 'inout self' first
+# (written out, or implied when the parameter list starts with something
+# else, or is empty), then ordinary parameters. Stored under "Struct.name",
+# alongside plain functions, so the rest of the compiler need not know
+# methods exist at all.
+function collect_method(inout s: State, owner: str):
+    self_line = s.tokens[s.pos].line
+    self_file = s.file
+    name = next(inout s)
+    expect(inout s, "(")
+    self_mode = ""
+    if peek(s) == "self":
+        next(inout s)
+        accept(inout s, ",")
+    elif peek(s) == "inout" and s.tokens[s.pos + 1].text == "self":
+        next(inout s)
+        next(inout s)
+        self_mode = "inout"
+        accept(inout s, ",")
+    params: List<Param> = List()
+    params.push(Param(name = "self", type = owner, mode = self_mode, line = self_line, file = self_file))
+    while not accept(inout s, ")"):
+        mode = ""
+        if peek(s) == "inout" or peek(s) == "take":
+            mode = next(inout s)
+        param = next(inout s)
+        expect(inout s, ":")
+        loc_line = s.tokens[s.pos].line
+        loc_file = s.file
+        type = parse_type(inout s)
+        for i in 0..len(params):
+            if params[i].name == param:
+                fail(s, "parameter '" + param + "' is declared twice")
+        params.push(Param(name = param, type = type, mode = mode, line = loc_line, file = loc_file))
+        accept(inout s, ",")
+    result = "void"
+    if accept(inout s, "->"):
+        result = parse_type(inout s)
+    expect(inout s, ":")
+    qname = owner + "." + name
+    if func_index(s, qname) >= 0:
+        fail(s, "method '" + name + "' is defined twice")
+    s.funcs.push(Func(name = qname, params = params, result = result))
+    skip_block(inout s)
+
+# A bound type parameter's real type, or `name` unchanged if it is not one
+# (there are no active bindings outside a template's own fields/body).
+function substitute(s: State, name: str) -> str:
+    for i in 0..len(s.type_param_names):
+        if s.type_param_names[i] == name:
+            return s.type_param_values[i]
+    return name
+
+function generic_struct_index(s: State, name: str) -> int:
+    for i in 0..len(s.generic_structs):
+        if s.generic_structs[i].name == name:
+            return i
+    return -1
+
+function generic_func_index(s: State, name: str) -> int:
+    for i in 0..len(s.generic_funcs):
+        if s.generic_funcs[i].name == name:
+            return i
+    return -1
+
+function trait_index(s: State, name: str) -> int:
+    for i in 0..len(s.traits):
+        if s.traits[i].name == name:
+            return i
+    return -1
+
+# "<T, U>" after a struct's or function's own name, or none at all: the
+# names only, for a place that only needs to skip past it correctly.
+function skip_trait_ref(inout s: State):
+    next(inout s)
+    if accept(inout s, "."):
+        next(inout s)
+
+function type_param_names(inout s: State) -> List<str>:
+    names: List<str> = List()
+    if not accept(inout s, "<"):
+        return names
+    while not accept(inout s, ">"):
+        names.push(next(inout s))
+        if accept(inout s, ":"):
+            skip_trait_ref(inout s)
+            while accept(inout s, "+"):
+                skip_trait_ref(inout s)
+        accept(inout s, ",")
+    return names
+
+function read_trait_ref(inout s: State) -> str:
+    name = next(inout s)
+    if accept(inout s, "."):
+        name += "." + next(inout s)
+    return name
+
+# Same as type_param_names(), but also returns each one's required traits
+# (through "+" for more than one), for a generic struct/function that will
+# actually check them once a real type is given for it (instantiate_struct,
+# instantiate_function).
+function read_type_params(inout s: State, inout bounds: List<List<str>>) -> List<str>:
+    names: List<str> = List()
+    if not accept(inout s, "<"):
+        return names
+    while not accept(inout s, ">"):
+        names.push(next(inout s))
+        here: List<str> = List()
+        if accept(inout s, ":"):
+            here.push(read_trait_ref(inout s))
+            while accept(inout s, "+"):
+                here.push(read_trait_ref(inout s))
+        bounds.push(here)
+        accept(inout s, ",")
+    return names
+
+# Skips '(params) [-> type] :' and the block after it, without reading any
+# of it as real types (a type parameter is not a known type yet).
+# Consumes one type expression (a name, with a balanced "<...>" after it if
+# there is one) without resolving or instantiating anything: for skipping a
+# generic template's own signature, where its type parameters are only
+# names, not yet real types.
+function skip_function_type(inout s: State):
+    expect(inout s, "(")
+    while not accept(inout s, ")"):
+        skip_type_expr(inout s)
+        accept(inout s, ",")
+    if accept(inout s, "->"):
+        skip_type_expr(inout s)
+
+function skip_type_expr(inout s: State):
+    if peek(s) == "function":
+        next(inout s)
+        skip_function_type(inout s)
+        return
+    next(inout s)
+    if accept(inout s, "<"):
+        depth = 1
+        while depth > 0:
+            word = next(inout s)
+            if word == "<":
+                depth += 1
+            elif word == ">":
+                depth -= 1
+
+function capture_function_type(inout s: State) -> str:
+    expect(inout s, "(")
+    text = "function("
+    first = true
+    while not accept(inout s, ")"):
+        if not first:
+            text += ","
+        first = false
+        text += capture_type_expr(inout s)
+        accept(inout s, ",")
+    text += ")"
+    if accept(inout s, "->"):
+        text += "->" + capture_type_expr(inout s)
+    else:
+        text += "->void"
+    return text
+
+# Like skip_type_expr, but returns the exact text ("Pair<A,B>", "List<T>",
+# "T", "int", "function(T)->bool", ...) instead of discarding it: for a
+# generic template's own raw field/param type, where its type parameters
+# are only names, so it cannot be parsed as a real type yet, but is still
+# needed later to deduce them from a nested generic (items: List<T>,
+# p: Pair<A, B>, keep: function(T) -> bool).
+function capture_type_expr(inout s: State) -> str:
+    if peek(s) == "function":
+        next(inout s)
+        return capture_function_type(inout s)
+    text = next(inout s)
+    if peek(s) == "<":
+        text += next(inout s)
+        depth = 1
+        while depth > 0:
+            word = next(inout s)
+            if word == "<":
+                depth += 1
+            elif word == ">":
+                depth -= 1
+            text += word
+    return text
+
+function skip_signature_and_body(inout s: State):
+    expect(inout s, "(")
+    depth = 1
+    while depth > 0:
+        word = next(inout s)
+        if word == "(":
+            depth += 1
+        elif word == ")":
+            depth -= 1
+    if accept(inout s, "->"):
+        skip_type_expr(inout s)
+    expect(inout s, ":")
+    skip_block(inout s)
+
+function collect_generic_struct(inout s: State, name: str, type_params: List<str>, bounds: List<List<str>>, line: int):
+    qname = qualify(s, name)
+    if record_index(s, qname) >= 0 or generic_struct_index(s, qname) >= 0:
+        fail(s, "type '" + name + "' is defined twice")
+    expect(inout s, ":")
+    skip_lines(inout s)
+    expect(inout s, "<indent>")
+    body_pos = s.pos
+    raw_fields: List<Param> = List()
+    methods: List<GenericMethod> = List()
+    while not accept(inout s, "<dedent>"):
+        if accept(inout s, "function"):
+            method_name = next(inout s)
+            for i in 0..len(methods):
+                if methods[i].name == method_name:
+                    fail(s, "method '" + method_name + "' is defined twice")
+            methods.push(GenericMethod(name = method_name, sig_pos = s.pos))
+            skip_signature_and_body(inout s)
+            continue
+        field = next(inout s)
+        expect(inout s, ":")
+        loc_line = s.tokens[s.pos].line
+        loc_file = s.file
+        raw = capture_type_expr(inout s)
+        while peek(s) != "<nl>":
+            next(inout s)
+        for i in 0..len(raw_fields):
+            if raw_fields[i].name == field:
+                fail(s, "field '" + field + "' is declared twice")
+        raw_fields.push(Param(name = field, type = raw, mode = "", line = loc_line, file = loc_file))
+        skip_lines(inout s)
+    s.generic_structs.push(GenericStruct(name = qname, type_params = type_params.clone(), bounds = bounds.clone(), line = line, module = s.current_module, file = s.file, tokens = s.tokens.clone(), modules = s.modules.clone(), body_pos = body_pos, raw_fields = raw_fields, methods = methods))
+
+function collect_generic_func(inout s: State, name: str, type_params: List<str>, bounds: List<List<str>>, line: int):
+    qname = qualify(s, name)
+    if func_index(s, qname) >= 0 or generic_func_index(s, qname) >= 0:
+        fail(s, "function '" + name + "' is defined twice")
+    sig_pos = s.pos
+    raw_params: List<Param> = List()
+    expect(inout s, "(")
+    while not accept(inout s, ")"):
+        if peek(s) == "inout" or peek(s) == "take":
+            fail(s, "a generic function cannot take 'inout' or 'take' yet")
+        param = next(inout s)
+        expect(inout s, ":")
+        loc_line = s.tokens[s.pos].line
+        loc_file = s.file
+        raw = capture_type_expr(inout s)
+        for i in 0..len(raw_params):
+            if raw_params[i].name == param:
+                fail(s, "parameter '" + param + "' is declared twice")
+        raw_params.push(Param(name = param, type = raw, mode = "", line = loc_line, file = loc_file))
+        accept(inout s, ",")
+    if accept(inout s, "->"):
+        skip_type_expr(inout s)
+    expect(inout s, ":")
+    s.generic_funcs.push(GenericFunc(name = qname, type_params = type_params.clone(), bounds = bounds.clone(), line = line, module = s.current_module, file = s.file, tokens = s.tokens.clone(), modules = s.modules.clone(), sig_pos = sig_pos, raw_params = raw_params))
+    skip_block(inout s)
+
+# 'trait Name: function method(self, ...) -> type ...': each line only a
+# signature, no body, no ':'. 'self'/'inout self' is read like any method's
+# but dropped (a trait never records its own mode): check_satisfies() never
+# looks at the implementing method's self either, matching the main compiler.
+function collect_trait(inout s: State):
+    name = next(inout s)
+    qname = qualify(s, name)
+    if trait_index(s, qname) >= 0:
+        fail(s, "trait '" + name + "' is defined twice")
+    expect(inout s, ":")
+    skip_lines(inout s)
+    expect(inout s, "<indent>")
+    methods: List<TraitMethod> = List()
+    while not accept(inout s, "<dedent>"):
+        expect(inout s, "function")
+        mname = next(inout s)
+        expect(inout s, "(")
+        if peek(s) == "self":
+            next(inout s)
+            accept(inout s, ",")
+        elif peek(s) == "inout" and s.tokens[s.pos + 1].text == "self":
+            next(inout s)
+            next(inout s)
+            accept(inout s, ",")
+        params: List<Param> = List()
+        while not accept(inout s, ")"):
+            mode = ""
+            if peek(s) == "inout" or peek(s) == "take":
+                mode = next(inout s)
+            pname = next(inout s)
+            expect(inout s, ":")
+            loc_line = s.tokens[s.pos].line
+            loc_file = s.file
+            ptype = capture_type_expr(inout s)
+            for i in 0..len(params):
+                if params[i].name == pname:
+                    fail(s, "parameter '" + pname + "' is declared twice")
+            params.push(Param(name = pname, type = ptype, mode = mode, line = loc_line, file = loc_file))
+            accept(inout s, ",")
+        result = "void"
+        if accept(inout s, "->"):
+            result = capture_type_expr(inout s)
+        for i in 0..len(methods):
+            if methods[i].name == mname:
+                fail(s, "method '" + mname + "' is defined twice")
+        methods.push(TraitMethod(name = mname, params = params, result = result))
+        skip_lines(inout s)
+    s.traits.push(TraitDecl(name = qname, methods = methods))
+
+function join_types(args: List<str>) -> str:
+    out = ""
+    for i in 0..len(args):
+        if i > 0:
+            out += ","
+        out += args[i]
+    return out
+
+# Matches a generic template's own raw type ("T", or "List<T>", "Pair<A,B>"
+# with a type parameter nested inside) against a real type given for it, and
+# fills in args[] for every type parameter it can pin down that way. Silent
+# where the two do not line up (a different head, a different arity): the
+# caller reports a clear error for whichever type parameter is still unset
+# once every given field/argument has had its turn.
+function match_type(s: State, what: str, type_params: List<str>, template: str, concrete: str, inout args: List<str>):
+    for k in 0..len(type_params):
+        if type_params[k] == template:
+            got = concrete
+            if got == "number":
+                got = "int"
+            if got == "floatnum":
+                got = "float"
+            if args[k] != "" and args[k] != got:
+                fail(s, "cannot tell what '" + type_params[k] + "' of " + what + " is: both " + args[k] + " and " + got)
+            args[k] = got
+            return
+    if is_function_type(template) and is_function_type(concrete):
+        t_params = function_params(template)
+        c_params = function_params(concrete)
+        if len(t_params) != len(c_params):
+            return
+        for i in 0..len(t_params):
+            match_type(s, what, type_params, t_params[i], c_params[i], inout args)
+        match_type(s, what, type_params, function_result(template), function_result(concrete), inout args)
+        return
+    t_args = type_args(template)
+    if len(t_args) == 0 or type_head(template) != type_head(concrete):
+        return
+    c_args = type_args(concrete)
+    if len(c_args) != len(t_args):
+        return
+    for i in 0..len(t_args):
+        match_type(s, what, type_params, t_args[i], c_args[i], inout args)
+
+function deduce(s: State, what: str, type_params: List<str>, raw: List<Param>, given_names: List<str>, given_types: List<str>) -> List<str>:
+    args: List<str> = List()
+    for i in 0..len(type_params):
+        args.push("")
+    for i in 0..len(given_names):
+        for j in 0..len(raw):
+            if raw[j].name == given_names[i]:
+                match_type(s, what, type_params, raw[j].type, given_types[i], inout args)
+    for k in 0..len(type_params):
+        if args[k] == "":
+            fail(s, "cannot tell what '" + type_params[k] + "' of " + what + " is here")
+    return args
+
+# "Self" read literally inside a trait method's own params/result stands for
+# whatever type is being checked against the trait; substituted back in,
+# recursively, in case it is nested (List<Self> and so on).
+function substitute_self(type: str, concrete: str) -> str:
+    if type == "Self":
+        return concrete
+    args = type_args(type)
+    if len(args) == 0:
+        return type
+    out = type_head(type) + "<"
+    for i in 0..len(args):
+        if i > 0:
+            out += ","
+        out += substitute_self(args[i], concrete)
+    out += ">"
+    return out
+
+# A type satisfies a trait if it has every one of its methods, with the
+# same parameters (mode and type, "Self" read as this type) and result.
+function check_satisfies(inout s: State, type: str, trait_name: str):
+    ti = trait_index(s, trait_name)
+    if ti < 0:
+        fail(s, "unknown trait '" + trait_name + "'")
+    decl = s.traits[ti].clone()
+    start = type + " does not satisfy " + trait_name + ": "
+    for i in 0..len(decl.methods):
+        wanted = decl.methods[i].clone()
+        fi = func_index(s, type + "." + wanted.name)
+        if fi < 0:
+            fail(s, start + "it has no method '" + wanted.name + "'")
+        has = s.funcs[fi].clone()
+        same = len(has.params) == len(wanted.params) + 1
+        for j in 0..len(wanted.params):
+            if not same:
+                break
+            a = wanted.params[j]
+            b = has.params[j + 1]
+            if a.mode != b.mode or substitute_self(a.type, type) != b.type:
+                same = false
+        if same:
+            same = has.result == substitute_self(wanted.result, type)
+        if not same:
+            fail(s, start + "method '" + wanted.name + "' has another signature")
+
+# A generic that is never instantiated still has its bounds' trait names
+# checked, matching the main compiler's check_bound_names(): otherwise a
+# typo in an unused generic's bound would go unnoticed here. (Whether the
+# NAMED type actually satisfies the trait is still only checked when used.)
+function check_bounds_exist(s: State, bounds: List<List<str>>, file: str, line: int):
+    for i in 0..len(bounds):
+        for j in 0..len(bounds[i]):
+            if trait_index(s, bounds[i][j]) < 0:
+                fail_at(file, line, "unknown trait '" + bounds[i][j] + "'")
+
+function check_bound_names(s: State):
+    for i in 0..len(s.generic_structs):
+        g = s.generic_structs[i].clone()
+        check_bounds_exist(s, g.bounds, g.file, g.line)
+    for i in 0..len(s.generic_funcs):
+        g = s.generic_funcs[i].clone()
+        check_bounds_exist(s, g.bounds, g.file, g.line)
+
+# Reads the fields of a generic struct once more, T bound to real types this
+# time, and registers the result as an ordinary (non-generic) one.
+function instantiate_struct(inout s: State, gi: int, args: List<str>) -> str:
+    g = s.generic_structs[gi].clone()
+    key = g.name + "<" + join_types(args) + ">"
+    if record_index(s, key) >= 0:
+        return key
+    for i in 0..len(g.bounds):
+        for j in 0..len(g.bounds[i]):
+            check_satisfies(inout s, args[i], g.bounds[i][j])
+    save_tokens = s.tokens.clone()
+    save_pos = s.pos
+    save_module = s.current_module
+    save_file = s.file
+    save_modules = s.modules.clone()
+    save_names = s.type_param_names.clone()
+    save_values = s.type_param_values.clone()
+    s.tokens = g.tokens.clone()
+    s.pos = g.body_pos
+    s.current_module = g.module
+    s.file = g.file
+    s.modules = g.modules.clone()
+    s.type_param_names = g.type_params.clone()
+    s.type_param_values = args.clone()
+    fields: List<Param> = List()
+    while not accept(inout s, "<dedent>"):
+        if accept(inout s, "function"):
+            next(inout s)
+            skip_signature_and_body(inout s)
+            continue
+        field = next(inout s)
+        expect(inout s, ":")
+        loc_line = s.tokens[s.pos].line
+        loc_file = s.file
+        type = parse_type(inout s)
+        if not known_type(s, type):
+            fail_at(loc_file, loc_line, "unknown type '" + type + "'")
+        fields.push(Param(name = field, type = type, mode = "", line = loc_line, file = loc_file))
+        skip_lines(inout s)
+    none: List<Variant> = List()
+    s.records.push(Record(name = key, fields = fields, variants = none))
+    s.tokens = save_tokens
+    s.pos = save_pos
+    s.current_module = save_module
+    s.file = save_file
+    s.modules = save_modules
+    s.type_param_names = save_names
+    s.type_param_values = save_values
+    for mi in 0..len(g.methods):
+        instantiate_struct_method(inout s, g, mi, key, args)
+    return key
+
+# Reads one method of a generic struct once more, T bound to real types
+# (and 'self' to the struct's own instantiated name), and compiles its
+# body as an ordinary (non-generic) one, named "Key<...>.method" so that
+# the usual value.method() lookup (postfix(), by record_index + func_index)
+# finds it without any change there.
+function instantiate_struct_method(inout s: State, g: GenericStruct, mi: int, owner: str, args: List<str>):
+    name = g.methods[mi].name
+    key = owner + "." + name
+    if func_index(s, key) >= 0:
+        return
+    save_tokens = s.tokens.clone()
+    save_pos = s.pos
+    save_module = s.current_module
+    save_file = s.file
+    save_modules = s.modules.clone()
+    save_names = s.type_param_names.clone()
+    save_values = s.type_param_values.clone()
+    save_vars = s.vars.clone()
+    save_body = s.body.clone()
+    save_result = s.result
+    save_depth = s.depth
+    save_breaks = s.breaks
+    save_last_breaks = s.last_breaks
+    save_loop_marks = s.loop_marks.clone()
+    s.tokens = g.tokens.clone()
+    s.pos = g.methods[mi].sig_pos
+    s.current_module = g.module
+    s.file = g.file
+    s.modules = g.modules.clone()
+    s.type_param_names = g.type_params.clone()
+    s.type_param_values = args.clone()
+    s.loop_marks = List()
+    self_line = s.tokens[s.pos].line
+    self_file = s.file
+    expect(inout s, "(")
+    self_mode = ""
+    if peek(s) == "self":
+        next(inout s)
+        accept(inout s, ",")
+    elif peek(s) == "inout" and s.tokens[s.pos + 1].text == "self":
+        next(inout s)
+        next(inout s)
+        self_mode = "inout"
+        accept(inout s, ",")
+    params: List<Param> = List()
+    params.push(Param(name = "self", type = owner, mode = self_mode, line = self_line, file = self_file))
+    while not accept(inout s, ")"):
+        mode = ""
+        if peek(s) == "inout" or peek(s) == "take":
+            mode = next(inout s)
+        param = next(inout s)
+        expect(inout s, ":")
+        loc_line = s.tokens[s.pos].line
+        loc_file = s.file
+        type = parse_type(inout s)
+        if not known_type(s, type):
+            fail_at(loc_file, loc_line, "unknown type '" + type + "'")
+        params.push(Param(name = param, type = type, mode = mode, line = loc_line, file = loc_file))
+        accept(inout s, ",")
+    result = "void"
+    if accept(inout s, "->"):
+        result = parse_type(inout s)
+        if not known_type(s, result):
+            fail(s, "unknown type '" + result + "'")
+    s.funcs.push(Func(name = key, params = params, result = result))
+    fi = len(s.funcs) - 1
+    compile_body(inout s, fi, name)
+    s.tokens = save_tokens
+    s.pos = save_pos
+    s.current_module = save_module
+    s.file = save_file
+    s.modules = save_modules
+    s.type_param_names = save_names
+    s.type_param_values = save_values
+    s.vars = save_vars
+    s.body = save_body
+    s.result = save_result
+    s.depth = save_depth
+    s.breaks = save_breaks
+    s.last_breaks = save_last_breaks
+    s.loop_marks = save_loop_marks
+
+# Reads the signature of a generic function once more, T bound to real
+# types, and compiles its body as an ordinary (non-generic) one, appended
+# to s.out. Returns its (now concrete) func_index.
+function instantiate_function(inout s: State, gi: int, args: List<str>) -> int:
+    g = s.generic_funcs[gi].clone()
+    key = g.name + "<" + join_types(args) + ">"
+    cached = func_index(s, key)
+    if cached >= 0:
+        return cached
+    for i in 0..len(g.bounds):
+        for j in 0..len(g.bounds[i]):
+            check_satisfies(inout s, args[i], g.bounds[i][j])
+    save_tokens = s.tokens.clone()
+    save_pos = s.pos
+    save_module = s.current_module
+    save_file = s.file
+    save_modules = s.modules.clone()
+    save_names = s.type_param_names.clone()
+    save_values = s.type_param_values.clone()
+    save_vars = s.vars.clone()
+    save_body = s.body.clone()
+    save_result = s.result
+    save_depth = s.depth
+    save_breaks = s.breaks
+    save_last_breaks = s.last_breaks
+    save_loop_marks = s.loop_marks.clone()
+    s.tokens = g.tokens.clone()
+    s.pos = g.sig_pos
+    s.current_module = g.module
+    s.file = g.file
+    s.modules = g.modules.clone()
+    s.type_param_names = g.type_params.clone()
+    s.type_param_values = args.clone()
+    s.loop_marks = List()
+    expect(inout s, "(")
+    params: List<Param> = List()
+    while not accept(inout s, ")"):
+        param = next(inout s)
+        expect(inout s, ":")
+        loc_line = s.tokens[s.pos].line
+        loc_file = s.file
+        type = parse_type(inout s)
+        if not known_type(s, type):
+            fail_at(loc_file, loc_line, "unknown type '" + type + "'")
+        params.push(Param(name = param, type = type, mode = "", line = loc_line, file = loc_file))
+        accept(inout s, ",")
+    result = "void"
+    if accept(inout s, "->"):
+        result = parse_type(inout s)
+        if not known_type(s, result):
+            fail(s, "unknown type '" + result + "'")
+    s.funcs.push(Func(name = key, params = params, result = result))
+    fi = len(s.funcs) - 1
+    compile_body(inout s, fi, g.name)
+    s.tokens = save_tokens
+    s.pos = save_pos
+    s.current_module = save_module
+    s.file = save_file
+    s.modules = save_modules
+    s.type_param_names = save_names
+    s.type_param_values = save_values
+    s.vars = save_vars
+    s.body = save_body
+    s.result = save_result
+    s.depth = save_depth
+    s.breaks = save_breaks
+    s.last_breaks = save_last_breaks
+    s.loop_marks = save_loop_marks
+    return fi
+
+function collect(inout s: State):
+    while peek(s) != "<eof>":
+        if accept_struct_kw(inout s):
+            decl_line = s.tokens[s.pos].line
+            name = next(inout s)
+            bounds: List<List<str>> = List()
+            type_params = read_type_params(inout s, inout bounds)
+            if len(type_params) > 0:
+                collect_generic_struct(inout s, name, type_params, bounds, decl_line)
+                continue
+            expect(inout s, ":")
+            qname = qualify(s, name)
+            if record_index(s, qname) >= 0:
+                fail(s, "type '" + name + "' is defined twice")
+            skip_lines(inout s)
+            expect(inout s, "<indent>")
+            fields: List<Param> = List()
+            while not accept(inout s, "<dedent>"):
+                if accept(inout s, "function"):
+                    collect_method(inout s, qname)
+                else:
+                    field = next(inout s)
+                    expect(inout s, ":")
+                    loc_line = s.tokens[s.pos].line
+                    loc_file = s.file
+                    type = parse_type(inout s)
+                    for i in 0..len(fields):
+                        if fields[i].name == field:
+                            fail(s, "field '" + field + "' is declared twice")
+                    fields.push(Param(name = field, type = type, mode = "", line = loc_line, file = loc_file))
+                    skip_lines(inout s)
+            none: List<Variant> = List()
+            s.records.push(Record(name = qname, fields = fields, variants = none))
+        elif accept(inout s, "enum"):
+            collect_enum(inout s)
+        elif accept(inout s, "function"):
+            decl_line = s.tokens[s.pos].line
+            name = next(inout s)
+            bounds: List<List<str>> = List()
+            type_params = read_type_params(inout s, inout bounds)
+            if len(type_params) > 0:
+                collect_generic_func(inout s, name, type_params, bounds, decl_line)
+                continue
+            expect(inout s, "(")
+            params: List<Param> = List()
+            while not accept(inout s, ")"):
+                mode = ""
+                if peek(s) == "inout" or peek(s) == "take":
+                    mode = next(inout s)
+                param = next(inout s)
+                expect(inout s, ":")
+                loc_line = s.tokens[s.pos].line
+                loc_file = s.file
+                type = parse_type(inout s)
+                for i in 0..len(params):
+                    if params[i].name == param:
+                        fail(s, "parameter '" + param + "' is declared twice")
+                params.push(Param(name = param, type = type, mode = mode, line = loc_line, file = loc_file))
+                accept(inout s, ",")
+            result = "void"
+            if accept(inout s, "->"):
+                result = parse_type(inout s)
+            expect(inout s, ":")
+            qname = qualify(s, name)
+            if func_index(s, qname) >= 0:
+                fail(s, "function '" + name + "' is defined twice")
+            s.funcs.push(Func(name = qname, params = params, result = result))
+            skip_block(inout s)
+        elif accept(inout s, "extern"):
+            next(inout s)
+            expect(inout s, ":")
+            skip_block(inout s)
+        elif accept(inout s, "trait"):
+            collect_trait(inout s)
+        elif accept(inout s, "import"):
+            name = next(inout s)
+            while accept(inout s, "."):
+                name = name + "." + next(inout s)
+            alias = alias_of(name)
+            if not is_module(s, alias):
+                s.modules.push(alias)
+            collect_file(inout s, alias, find_module_path(s, name))
+            expect(inout s, "<nl>")
+        else:
+            skip_lines(inout s)
+            if peek(s) != "<eof>" and peek(s) != "struct" and peek(s) != "class" and peek(s) != "function" and peek(s) != "import" and peek(s) != "extern" and peek(s) != "enum" and peek(s) != "trait":
+                fail(s, "only struct, enum, function, extern, trait and import may stand here")
+
+# Loads a file (the main one's own imports, or theirs in turn), merging its
+# structs/enums/functions into the same tables, under its own module alias.
+function collect_file(inout s: State, module: str, path: str):
+    for i in 0..len(s.loaded):
+        if s.loaded[i] == path:
+            return
+    for i in 0..len(s.loading):
+        if s.loading[i] == path:
+            fail(s, "modules import each other: '" + module + "'")
+    s.loading.push(path)
+    ok = false
+    text = __file_read(path, inout ok)
+    if not ok:
+        fail(s, "cannot find module '" + module + "' (" + path + ")")
+    tokens: List<Token> = List()
+    lex(text, inout tokens)
+    for i in 0..len(tokens):
+        if tokens[i].kind == "bad":
+            print(path + ":" + str(tokens[i].line) + ": error: " + tokens[i].text)
+            unsafe:
+                exit(1)
+    saved_tokens = s.tokens.clone()
+    saved_pos = s.pos
+    saved_module = s.current_module
+    saved_file = s.file
+    saved_aliases = s.modules.clone()
+    s.tokens = tokens
+    s.pos = 0
+    s.current_module = module
+    s.file = path
+    s.modules = List()
+    collect(inout s)
+    s.sources.push(Source(module = module, file = path, tokens = s.tokens.clone(), aliases = s.modules.clone()))
+    s.tokens = saved_tokens
+    s.pos = saved_pos
+    s.current_module = saved_module
+    s.file = saved_file
+    s.modules = saved_aliases
+    s.loading.pop()
+    s.loaded.push(path)
+
+# ---- expressions ----
+
+function value(code: str, type: str) -> Value:
+    return Value(code = code, type = type, place = false, writable = false, root = "")
+
+# A value that lives somewhere: a variable, a field or an element.
+function stored(code: str, type: str, writable: bool, root: str) -> Value:
+    return Value(code = code, type = type, place = true, writable = writable, root = root)
+
+# Whether a value of this type owns memory: it moves instead of being copied.
+function owns(s: State, type: str) -> bool:
+    if is_list(type):
+        return true
+    if is_function_type(type):
+        return true
+    if is_task(type):
+        return true
+    if is_channel(type):
+        return true
+    ri = record_index(s, type)
+    if ri < 0:
+        return false
+    for i in 0..len(s.records[ri].fields):
+        if owns(s, s.records[ri].fields[i].type):
+            return true
+    return false
+
+# Whether a value that owns memory is nonetheless copied silently ("b = a"
+# clones instead of moving a): true of a closure itself (it keeps a fresh
+# copy of what it captured), of a Channel (a cheap shared handle, like main's
+# Channel: cloning it only adds one more handle onto the same queue), and of
+# a struct/enum whose every owning field is itself copied silently (a
+# List<T> or a Task<R> anywhere inside spoils that: a Task is unique, never
+# copied even explicitly, caught separately by is_unique()).
+function copies(s: State, type: str) -> bool:
+    if is_function_type(type):
+        return true
+    if is_channel(type):
+        return true
+    if is_list(type) or is_task(type):
+        return false
+    ri = record_index(s, type)
+    if ri < 0:
+        return false
+    for i in 0..len(s.records[ri].fields):
+        if owns(s, s.records[ri].fields[i].type) and not copies(s, s.records[ri].fields[i].type):
+            return false
+    return true
+
+# A Task, or anything that holds one (through a List or a struct/enum
+# field, to any depth): never clonable, not even explicitly with .clone().
+function is_unique(s: State, type: str) -> bool:
+    if is_task(type):
+        return true
+    if is_list(type):
+        return is_unique(s, element(type))
+    ri = record_index(s, type)
+    if ri < 0:
+        return false
+    for i in 0..len(s.records[ri].fields):
+        if is_unique(s, s.records[ri].fields[i].type):
+            return true
+    return false
+
+function is_number(type: str) -> bool:
+    return type == "int" or type == "u8" or type == "number" or type == "float" or type == "f32" or type == "floatnum"
+
+# "number" is an int literal that has not yet become int, u8, float or f32.
+# "floatnum" is the same for a literal with a decimal point: only float or f32.
+function fits(v: Value, want: str) -> bool:
+    if v.type == want:
+        return true
+    if v.type == "number":
+        return want == "int" or want == "u8" or want == "float" or want == "f32"
+    return v.type == "floatnum" and (want == "float" or want == "f32")
+
+function require(s: State, v: Value, want: str):
+    if not fits(v, want):
+        fail(s, "expected " + want + ", found " + v.type)
+    if want == "u8" and v.type == "number" and len(v.code) > 0:
+        if literal_of(v.code) > 255:
+            fail(s, "number does not fit in u8")
+
+# The digits inside "((I)300LL)"; 0 if the code is not a plain literal.
+function literal_of(code: str) -> int:
+    total = 0
+    if len(code) < 8 or code.slice(0, 4) != "((I)":
+        return 0
+    for i in 4..len(code):
+        c = code.byte(i)
+        if not is_digit(c):
+            break
+        total = total * 10 + int(c) - 48
+        if total > 1000000:
+            return total
+    return total
+
+# Marks a plain variable as moved, so it is not read or dropped again. Moving
+# one out of a loop that may run more than once is refused: a second pass
+# would see it already gone.
+function mark_moved(inout s: State, name: str):
+    vi = var_index(s, name)
+    if vi < 0:
+        return
+    if len(s.loop_marks) > 0 and vi < s.loop_marks[len(s.loop_marks) - 1]:
+        fail(s, "cannot move '" + name + "' here: the loop around it may run more than once")
+    s.vars[vi].moved = true
+
+# A value about to be kept somewhere else. What owns memory but is not
+# copied silently cannot be taken out of a field or an element, and is
+# marked moved once taken from a plain variable. What IS copied silently
+# (a closure, or a struct/enum built only from such) is instead cloned
+# here, if read from a place at all (a fresh value, built right here, has
+# nothing else that could still be holding it, so it is simply kept as is).
+# Returns the C text to actually use in place of v.code.
+function check_move(inout s: State, v: Value) -> str:
+    if owns(s, v.type) and copies(s, v.type):
+        if v.place:
+            return clone_call(v.type, v.code)
+        return v.code
+    if v.place and v.root == "" and owns(s, v.type):
+        fail(s, "cannot move out of a field or element")
+    if v.place and v.root != "" and owns(s, v.type) and not v.writable:
+        fail(s, "cannot move out of parameter '" + v.root + "'")
+    if v.root != "" and owns(s, v.type):
+        mark_moved(inout s, v.root)
+    return v.code
+
+function check_writable(s: State, v: Value):
+    if not v.place:
+        fail(s, "cannot change a value that is not stored anywhere")
+    if not v.writable:
+        fail(s, "cannot modify a parameter that is read only: copy it first, or declare it 'inout'")
+
+# Reads the arguments of a call, starting at parameter index `start` (1 to
+# skip 'self', already supplied as `prefix`; 0 and "" for an ordinary call).
+function args_of(inout s: State, fi: int, start: int, prefix: str) -> str:
+    code = prefix
+    count = start
+    while not accept(inout s, ")"):
+        if count >= len(s.funcs[fi].params):
+            fail(s, "too many arguments for " + s.funcs[fi].name)
+        word = ""
+        if peek(s) == "inout" or peek(s) == "take":
+            word = next(inout s)
+        want = s.funcs[fi].params[count].type
+        mode = s.funcs[fi].params[count].mode
+        arg = expression(inout s, want)
+        require(s, arg, want)
+        if mode == "inout":
+            if word != "inout":
+                fail(s, "write 'inout' before this argument")
+            check_writable(s, arg)
+            arg.code = "&(" + arg.code + ")"
+        elif mode == "take":
+            if word == "inout":
+                fail(s, "this parameter is not 'inout'")
+            if arg.place and owns(s, want):
+                if word != "take":
+                    fail(s, "write 'take' before this argument: the function will own it")
+                arg.code = check_move(inout s, arg)
+        elif word != "":
+            fail(s, "this parameter is not '" + word + "'")
+        if code != "":
+            code += ", "
+        code += arg.code
+        count += 1
+        accept(inout s, ",")
+    if count != len(s.funcs[fi].params):
+        fail(s, "too few arguments for " + s.funcs[fi].name)
+    return code
+
+function one_arg(inout s: State, want: str) -> Value:
+    v = expression(inout s, want)
+    if want != "":
+        require(s, v, want)
+    expect(inout s, ")")
+    return v
+
+function show_code(s: State, v: Value) -> str:
+    if v.type == "str":
+        return "show(" + v.code + ")"
+    if v.type == "bool":
+        return "show(flag(" + v.code + "))"
+    if v.type == "float" or v.type == "f32" or v.type == "floatnum":
+        return "show(numf(" + v.code + "))"
+    if not is_number(v.type):
+        fail(s, "cannot print a value of type " + v.type)
+    return "show(num(" + v.code + "))"
+
+function construct(inout s: State, name: str, ri: int) -> Value:
+    code = "((T_" + c_ident(name) + "){"
+    given: List<str> = List()
+    while not accept(inout s, ")"):
+        field = next(inout s)
+        expect(inout s, "=")
+        type = field_type(s, ri, field)
+        if type == "":
+            fail(s, "no field '" + field + "' in " + name)
+        for i in 0..len(given):
+            if given[i] == field:
+                fail(s, "field '" + field + "' is given twice")
+        given.push(field)
+        v = expression(inout s, type)
+        require(s, v, type)
+        v.code = check_move(inout s, v)
+        code += ".m_" + field + " = " + v.code + ", "
+        accept(inout s, ",")
+    if len(given) != len(s.records[ri].fields):
+        fail(s, "missing field in " + name)
+    return value(code + "})", name)
+
+function call(inout s: State, name: str, want: str) -> Value:
+    line = line_of(s)
+    vi = var_index(s, name)
+    if vi >= 0 and is_function_type(s.vars[vi].type):
+        if s.vars[vi].moved:
+            fail(s, "'" + name + "' was already moved")
+        ftype = s.vars[vi].type
+        fcode = s.vars[vi].cname
+        if s.vars[vi].by_ref:
+            fcode = "(*" + fcode + ")"
+        params = function_params(ftype)
+        code = ""
+        given = 0
+        while not accept(inout s, ")"):
+            if given >= len(params):
+                fail(s, "'" + name + "' takes " + str(len(params)) + " argument(s)")
+            a = expression(inout s, params[given])
+            require(s, a, params[given])
+            a.code = check_move(inout s, a)
+            if code != "":
+                code += ", "
+            code += a.code
+            given += 1
+            accept(inout s, ",")
+        if given != len(params):
+            fail(s, "'" + name + "' takes " + str(len(params)) + " argument(s)")
+        sep = ""
+        if code != "":
+            sep = ", "
+        return value("F_" + c_ident(ftype) + "_call(" + fcode + sep + code + ")", function_result(ftype))
+    if name == "print":
+        code = ""
+        count = 0
+        while not accept(inout s, ")"):
+            arg = expression(inout s, "")
+            if count > 0:
+                code += "putchar(' '), "
+            code += show_code(s, arg) + ", "
+            count += 1
+            accept(inout s, ",")
+        return value("(" + code + "putchar(10))", "void")
+    if name == "len":
+        v = one_arg(inout s, "")
+        if v.type == "str":
+            return value("(" + v.code + ").n", "int")
+        if not is_list(v.type):
+            fail(s, "len() needs a list or a str")
+        return value("(" + v.code + ")->len", "int")
+    if name == "str":
+        v = one_arg(inout s, "")
+        if v.type == "str":
+            return value(v.code, "str")
+        if v.type == "bool":
+            return value("flag(" + v.code + ")", "str")
+        if v.type == "float" or v.type == "f32" or v.type == "floatnum":
+            return value("numf(" + v.code + ")", "str")
+        if not is_number(v.type):
+            fail(s, "str() cannot take " + v.type)
+        return value("num(" + v.code + ")", "str")
+    if name == "int":
+        v = one_arg(inout s, "")
+        if not is_number(v.type):
+            fail(s, "int() cannot take " + v.type)
+        if v.type == "float" or v.type == "f32" or v.type == "floatnum":
+            return value("float_to_int_(" + v.code + ", " + line + ")", "int")
+        return value("((I)(" + v.code + "))", "int")
+    if name == "float" or name == "f64":
+        v = one_arg(inout s, "")
+        if not is_number(v.type):
+            fail(s, name + "() cannot take " + v.type)
+        return value("((double)(" + v.code + "))", "float")
+    if name == "f32":
+        v = one_arg(inout s, "")
+        if not is_number(v.type):
+            fail(s, "f32() cannot take " + v.type)
+        return value("((float)(" + v.code + "))", "f32")
+    if name == "chr":
+        v = one_arg(inout s, "u8")
+        return value("chr_(" + v.code + ")", "str")
+    if name == "input":
+        if accept(inout s, ")"):
+            return value("input_(S(\"\"))", "str")
+        v = one_arg(inout s, "str")
+        return value("input_(" + v.code + ")", "str")
+    if name == "exit":
+        v = one_arg(inout s, "int")
+        return value("exit((int)" + v.code + ")", "void")
+    if name == "__file_read":
+        path = expression(inout s, "str")
+        require(s, path, "str")
+        expect(inout s, ",")
+        expect(inout s, "inout")
+        ok = one_arg(inout s, "bool")
+        check_writable(s, ok)
+        return value("file_read(" + path.code + ", &(" + ok.code + "))", "str")
+    if name == "__file_write":
+        path = expression(inout s, "str")
+        require(s, path, "str")
+        expect(inout s, ",")
+        text = expression(inout s, "str")
+        require(s, text, "str")
+        expect(inout s, ",")
+        append = one_arg(inout s, "bool")
+        return value("file_write(" + path.code + ", " + text.code + ", " + append.code + ")", "bool")
+    if name == "__args_count":
+        expect(inout s, ")")
+        return value("args_count_()", "int")
+    if name == "__arg_at":
+        i = one_arg(inout s, "int")
+        return value("arg_at_(" + i.code + ", " + line + ")", "str")
+    if name == "__exe_path":
+        expect(inout s, ")")
+        return value("exe_path_()", "str")
+    if name == "__path_exists":
+        path = one_arg(inout s, "str")
+        return value("path_exists_(" + path.code + ")", "bool")
+    if name == "__run_process":
+        a = one_arg(inout s, "List<str>")
+        return value("run_process_(" + a.code + "->data, " + a.code + "->len)", "int")
+    if name == "List":
+        expect(inout s, ")")
+        if not is_list(want):
+            fail(s, "the type of List() is not known here")
+        return value(mangle(want) + "_new()", want)
+    if name == "Channel":
+        expect(inout s, ")")
+        if not is_channel(want):
+            fail(s, "write the type, as in c: Channel<int> = Channel()")
+        return value("H_" + c_ident(want) + "_new()", want)
+    qname = qualify(s, name)
+    ri = record_index(s, qname)
+    if ri >= 0 and not is_enum(s, qname):
+        return construct(inout s, qname, ri)
+    gsi = generic_struct_index(s, qname)
+    if gsi >= 0:
+        return generic_construct(inout s, gsi)
+    fi = func_index(s, qname)
+    if fi >= 0:
+        args = args_of(inout s, fi, 0, "")
+        return value("f_" + c_ident(qname) + "(" + args + ")", s.funcs[fi].result)
+    gfi = generic_func_index(s, qname)
+    if gfi >= 0:
+        return generic_call(inout s, gfi)
+    fail(s, "undefined function '" + name + "'")
+    return value("", "void")
+
+# A generic struct's construction, with T deduced from the fields given.
+function generic_construct(inout s: State, gi: int) -> Value:
+    g = s.generic_structs[gi].clone()
+    names: List<str> = List()
+    values: List<Value> = List()
+    while not accept(inout s, ")"):
+        field = next(inout s)
+        expect(inout s, "=")
+        for i in 0..len(names):
+            if names[i] == field:
+                fail(s, "field '" + field + "' is given twice")
+        v = expression(inout s, "")
+        names.push(field)
+        values.push(v)
+        accept(inout s, ",")
+    types: List<str> = List()
+    for i in 0..len(values):
+        types.push(values[i].type)
+    args = deduce(s, g.name, g.type_params, g.raw_fields, names, types)
+    key = instantiate_struct(inout s, gi, args)
+    ri = record_index(s, key)
+    code = "((T_" + c_ident(key) + "){"
+    for i in 0..len(names):
+        type = field_type(s, ri, names[i])
+        if type == "":
+            fail(s, "no field '" + names[i] + "' in " + key)
+        v = values[i]
+        require(s, v, type)
+        v.code = check_move(inout s, v)
+        code += ".m_" + names[i] + " = " + v.code + ", "
+    if len(names) != len(s.records[ri].fields):
+        fail(s, "missing field in " + key)
+    return value(code + "})", key)
+
+# A generic function's call, with T deduced from the arguments given.
+function generic_call(inout s: State, gi: int) -> Value:
+    g = s.generic_funcs[gi].clone()
+    values: List<Value> = List()
+    while not accept(inout s, ")"):
+        if peek(s) == "inout" or peek(s) == "take":
+            fail(s, "a generic function cannot take 'inout' or 'take' yet")
+        values.push(expression(inout s, ""))
+        accept(inout s, ",")
+    if len(values) != len(g.raw_params):
+        fail(s, g.name + " takes " + str(len(g.raw_params)) + " argument(s)")
+    names: List<str> = List()
+    types: List<str> = List()
+    for i in 0..len(values):
+        names.push(g.raw_params[i].name)
+        types.push(values[i].type)
+    args = deduce(s, g.name, g.type_params, g.raw_params, names, types)
+    fi = instantiate_function(inout s, gi, args)
+    code = ""
+    for i in 0..len(values):
+        v = values[i]
+        require(s, v, s.funcs[fi].params[i].type)
+        if code != "":
+            code += ", "
+        code += v.code
+    return value("f_" + c_ident(s.funcs[fi].name) + "(" + code + ")", s.funcs[fi].result)
+
+# Enum.Variant or Enum.Variant(...): values by position or all by name.
+function variant_value(inout s: State, name: str, ri: int) -> Value:
+    expect(inout s, ".")
+    variant = next(inout s)
+    vi = variant_index(s, ri, variant)
+    if vi < 0:
+        fail(s, name + " has no variant '" + variant + "'")
+    first = s.records[ri].variants[vi].first
+    count = s.records[ri].variants[vi].count
+    code = "((T_" + c_ident(name) + "){.tag = " + str(vi) + ", "
+    if not accept(inout s, "("):
+        if count > 0:
+            fail(s, "variant '" + variant + "' needs values: " + variant + "(...)")
+        return value(code + "})", name)
+    given = 0
+    named = 0
+    used: List<str> = List()
+    while not accept(inout s, ")"):
+        at = first + given
+        if s.tokens[s.pos + 1].text == "=":
+            field = variant + "_" + next(inout s)
+            expect(inout s, "=")
+            at = -1
+            for i in first..first + count:
+                if s.records[ri].fields[i].name == field:
+                    at = i
+            if at < 0:
+                fail(s, "'" + variant + "' does not have this field")
+            for i in 0..len(used):
+                if used[i] == field:
+                    fail(s, "a field is given twice")
+            used.push(field)
+            named += 1
+        if given >= count:
+            fail(s, "variant '" + variant + "' has " + str(count) + " field(s)")
+        type = s.records[ri].fields[at].type
+        v = expression(inout s, type)
+        require(s, v, type)
+        v.code = check_move(inout s, v)
+        code += ".m_" + s.records[ri].fields[at].name + " = " + v.code + ", "
+        given += 1
+        accept(inout s, ",")
+    if given != count:
+        fail(s, "variant '" + variant + "' has " + str(count) + " field(s)")
+    if named != 0 and named != given:
+        fail(s, "give all the values by name, or none")
+    return value(code + "})", name)
+
+function field_type(s: State, ri: int, field: str) -> str:
+    for i in 0..len(s.records[ri].fields):
+        if s.records[ri].fields[i].name == field:
+            return s.records[ri].fields[i].type
+    return ""
+
+# "[a, b, c]", only where a List<T> is expected (the type is never guessed).
+function list_literal(inout s: State, want: str) -> Value:
+    expect(inout s, "[")
+    if not is_list(want):
+        fail(s, "the type of '[...]' is not known here")
+    item_type = element(want)
+    s.lits += 1
+    tmp = "lit_" + str(s.lits)
+    code = "({ " + ctype(want) + " " + tmp + " = " + mangle(want) + "_new(); "
+    while not accept(inout s, "]"):
+        item = expression(inout s, item_type)
+        require(s, item, item_type)
+        item.code = check_move(inout s, item)
+        code += mangle(want) + "_push(" + tmp + ", " + item.code + "); "
+        if not accept(inout s, ","):
+            expect(inout s, "]")
+            break
+    return value(code + tmp + "; })", want)
+
+# Tries to make `name` available inside closure level `level` (an index
+# into s.closures, outermost first): found directly in that level's own
+# enclosing scope, or (recursively) forwarded in from an even more outer
+# one. On success, `name` becomes one more (readonly) value that level's
+# own generated function takes as a parameter, fed from a copy taken where
+# it is created; and a fresh Var for it is written into whichever scope is
+# immediately inside level: the next level's own outer_vars snapshot, or
+# (level being the innermost there is) the currently active s.vars.
+function capture_from(inout s: State, level: int, name: str) -> bool:
+    for i in 0..len(s.closures[level].captured_names):
+        if s.closures[level].captured_names[i] == name:
+            already = stored(s.closures[level].captured_cnames[i], s.closures[level].captured_types[i], false, "")
+            add_captured_var(inout s, level, name, already.type, already.code)
+            return true
+    vi = -1
+    for i in 0..len(s.closures[level].outer_vars):
+        if s.closures[level].outer_vars[i].visible and s.closures[level].outer_vars[i].name == name:
+            vi = i
+    found_type = ""
+    if vi >= 0:
+        if s.closures[level].outer_vars[vi].moved:
+            return false
+        found_type = s.closures[level].outer_vars[vi].type
+    elif level > 0:
+        if not capture_from(inout s, level - 1, name):
+            return false
+        j = -1
+        for i in 0..len(s.closures[level - 1].captured_names):
+            if s.closures[level - 1].captured_names[i] == name:
+                j = i
+        found_type = s.closures[level - 1].captured_types[j]
+    else:
+        return false
+    if owns(s, found_type) and not copies(s, found_type):
+        fail(s, "a closure keeps a copy of what it uses, and " + found_type + " is not copied silently: make '" + name + "' a parameter")
+    cname = "lc_" + str(len(s.closures[level].captured_names)) + "_" + name
+    s.closures[level].captured_names.push(name)
+    s.closures[level].captured_types.push(found_type)
+    s.closures[level].captured_cnames.push(cname)
+    add_captured_var(inout s, level, name, found_type, cname)
+    return true
+
+function add_captured_var(inout s: State, level: int, name: str, found_type: str, cname: str):
+    new_var = Var(name = name, type = found_type, cname = cname, by_ref = false, writable = false, declare = false, visible = true, bound = false, moved = false)
+    if level + 1 < len(s.closures):
+        s.closures[level + 1].outer_vars.push(new_var)
+    else:
+        s.vars.push(new_var)
+
+# 'function(params) -> result?: expr', in a value position: a closure. Any
+# name it uses that is not its own parameter is captured instead (through
+# 'capture_from', called from 'primary' when a name is not found as is).
+function compile_lambda(inout s: State) -> Value:
+    next(inout s)  # 'function'
+    expect(inout s, "(")
+    params: List<Param> = List()
+    while not accept(inout s, ")"):
+        pname = next(inout s)
+        expect(inout s, ":")
+        ptype = parse_type(inout s)
+        for i in 0..len(params):
+            if params[i].name == pname:
+                fail(s, "parameter '" + pname + "' is declared twice")
+        params.push(Param(name = pname, type = ptype, mode = "", line = 0, file = ""))
+        accept(inout s, ",")
+    result = "void"
+    if accept(inout s, "->"):
+        result = parse_type(inout s)
+    expect(inout s, ":")
+    param_types: List<str> = List()
+    for i in 0..len(params):
+        param_types.push(params[i].type)
+    func_type = use_function_type(inout s, param_types, result)
+
+    s.closures.push(ClosureCtx(outer_vars = s.vars.clone(), captured_names = List(), captured_types = List(), captured_cnames = List()))
+    outer_body = s.body.clone()
+    outer_result = s.result
+    s.vars = List()
+    for i in 0..len(params):
+        s.vars.push(Var(name = params[i].name, type = params[i].type, cname = "lp_" + params[i].name + "_" + str(i), by_ref = false, writable = false, declare = false, visible = true, bound = false, moved = false))
+    s.body = List()
+    s.result = result
+    body = expression(inout s, result)
+    if result == "void":
+        emit(inout s, body.code + ";")
+    else:
+        require(s, body, result)
+        body.code = check_move(inout s, body)
+        emit(inout s, "return " + body.code + ";")
+
+    mine = s.closures[len(s.closures) - 1].clone()
+    s.closures.pop()
+    lambda_body = s.body.clone()
+    lambda_vars = s.vars.clone()
+    s.vars = mine.outer_vars.clone()
+    s.body = outer_body
+    s.result = outer_result
+
+    lname = "Ldust_" + str(len(s.lambdas))
+    s.lambdas.push(Lambda(name = lname, func_type = func_type, captured_names = mine.captured_names.clone(), captured_types = mine.captured_types.clone(), captured_cnames = mine.captured_cnames.clone(), params = params.clone(), result = result))
+
+    sig = "static " + ctype(result) + " " + lname + "("
+    first = true
+    for i in 0..len(mine.captured_names):
+        if not first:
+            sig += ", "
+        first = false
+        sig += ctype(mine.captured_types[i]) + " " + mine.captured_cnames[i]
+    for i in 0..len(params):
+        if not first:
+            sig += ", "
+        first = false
+        sig += ctype(params[i].type) + " lp_" + params[i].name + "_" + str(i)
+    if first:
+        sig += "void"
+    sig += ")"
+    s.out.push(sig + " {")
+    for i in 0..len(lambda_vars):
+        if lambda_vars[i].declare:
+            s.out.push(ctype(lambda_vars[i].type) + " " + lambda_vars[i].cname + ";")
+    for i in 0..len(lambda_body):
+        s.out.push(lambda_body[i])
+    s.out.push("}")
+
+    args = ""
+    for i in 0..len(mine.captured_names):
+        cv = var_index(s, mine.captured_names[i])
+        if cv < 0:
+            fail(s, "cannot find captured '" + mine.captured_names[i] + "'")
+        acode = s.vars[cv].cname
+        if s.vars[cv].by_ref:
+            acode = "(*" + acode + ")"
+        if args != "":
+            args += ", "
+        args += acode
+    return value(lname + "_make(" + args + ")", func_type)
+
+function primary(inout s: State, want: str) -> Value:
+    if kind(s) == "int":
+        return value("((I)" + next(inout s) + "LL)", "number")
+    if kind(s) == "float":
+        return value("((double)(" + next(inout s) + "))", "floatnum")
+    if kind(s) == "str":
+        return value("S(" + next(inout s) + ")", "str")
+    if accept(inout s, "("):
+        v = expression(inout s, want)
+        expect(inout s, ")")
+        inner = value("(" + v.code + ")", v.type)
+        if v.type == "number" or v.type == "floatnum":
+            inner.code = v.code
+        return inner
+    if accept(inout s, "true"):
+        return value("1", "bool")
+    if accept(inout s, "false"):
+        return value("0", "bool")
+    if peek(s) == "[":
+        return list_literal(inout s, want)
+    if peek(s) == "function":
+        return compile_lambda(inout s)
+    if kind(s) != "name":
+        fail(s, "expected a value")
+    name = next(inout s)
+    if accept(inout s, "("):
+        return call(inout s, name, want)
+    vi = var_index(s, name)
+    if vi < 0 and is_module(s, name) and peek(s) == ".":
+        expect(inout s, ".")
+        member = next(inout s)
+        qname = name + "." + member
+        if is_enum(s, qname):
+            return variant_value(inout s, qname, record_index(s, qname))
+        if not accept(inout s, "("):
+            fail(s, "expected '(' after " + qname)
+        return call(inout s, qname, want)
+    if vi < 0 and peek(s) == "." and is_enum(s, qualify(s, name)):
+        qname = qualify(s, name)
+        return variant_value(inout s, qname, record_index(s, qname))
+    if vi < 0 and len(s.closures) > 0 and capture_from(inout s, len(s.closures) - 1, name):
+        vi = var_index(s, name)
+    if vi < 0:
+        s.pos -= 1
+        fail(s, "undefined name '" + name + "'")
+    if s.vars[vi].moved:
+        fail(s, "'" + name + "' was already moved")
+    code = s.vars[vi].cname
+    if s.vars[vi].by_ref:
+        code = "(*" + code + ")"
+    return stored(code, s.vars[vi].type, s.vars[vi].writable, name)
+
+function postfix(inout s: State, want: str) -> Value:
+    v = primary(inout s, want)
+    while true:
+        line = line_of(s)
+        if accept(inout s, "."):
+            member = next(inout s)
+            root = v.root
+            if accept(inout s, "("):
+                if member == "push" or member == "pop":
+                    if not is_list(v.type):
+                        fail(s, v.type + " has no method " + member)
+                    check_writable(s, v)
+                if member == "push":
+                    item = one_arg(inout s, element(v.type))
+                    item.code = check_move(inout s, item)
+                    v = value(mangle(v.type) + "_push(" + v.code + ", " + item.code + ")", "void")
+                elif member == "pop":
+                    expect(inout s, ")")
+                    v = value(mangle(v.type) + "_pop(" + v.code + ", " + line + ")", element(v.type))
+                elif member == "byte" and v.type == "str":
+                    at = one_arg(inout s, "int")
+                    v = value("byte_(" + v.code + ", " + at.code + ", " + line + ")", "u8")
+                elif member == "slice" and v.type == "str":
+                    from = expression(inout s, "int")
+                    require(s, from, "int")
+                    expect(inout s, ",")
+                    to = one_arg(inout s, "int")
+                    v = value("slice_(" + v.code + ", " + from.code + ", " + to.code + ", " + line + ")", "str")
+                elif member == "clone" and is_unique(s, v.type):
+                    fail(s, "a Task cannot be copied")
+                elif member == "clone" and is_list(v.type):
+                    expect(inout s, ")")
+                    v = value(mangle(v.type) + "_clone(" + v.code + ")", v.type)
+                elif member == "clone" and is_channel(v.type):
+                    expect(inout s, ")")
+                    v = value("H_" + c_ident(v.type) + "_clone(" + v.code + ")", v.type)
+                elif member == "clone" and record_index(s, v.type) >= 0:
+                    expect(inout s, ")")
+                    if owns(s, v.type):
+                        v = value("T_" + c_ident(v.type) + "_clone(" + v.code + ")", v.type)
+                elif is_channel(v.type):
+                    if member == "send":
+                        item = one_arg(inout s, channel_elem(v.type))
+                        item.code = check_move(inout s, item)
+                        v = value("H_" + c_ident(v.type) + "_send(" + v.code + ", " + item.code + ", " + line + ")", "void")
+                    elif member == "receive":
+                        if peek(s) != "inout":
+                            fail(s, "receive(inout x) puts the next value into x")
+                        next(inout s)
+                        out = one_arg(inout s, channel_elem(v.type))
+                        check_writable(s, out)
+                        v = value("H_" + c_ident(v.type) + "_receive(" + v.code + ", &(" + out.code + "))", "bool")
+                    elif member == "close":
+                        expect(inout s, ")")
+                        v = value("H_" + c_ident(v.type) + "_close(" + v.code + ")", "void")
+                    else:
+                        fail(s, "a Channel has send(), receive() and close()")
+                elif is_task(v.type):
+                    if member != "join":
+                        fail(s, "a Task has only join()")
+                    expect(inout s, ")")
+                    result = task_result(v.type)
+                    v = value("J_" + c_ident(v.type) + "_join(" + v.code + ")", result)
+                    if root != "":
+                        mark_moved(inout s, root)
+                else:
+                    qname = v.type + "." + member
+                    mi = func_index(s, qname)
+                    if mi < 0:
+                        fail(s, v.type + " has no method " + member)
+                    self_code = v.code
+                    if s.funcs[mi].params[0].mode == "inout":
+                        check_writable(s, v)
+                        self_code = "&(" + v.code + ")"
+                    args = args_of(inout s, mi, 1, self_code)
+                    v = value("f_" + c_ident(qname) + "(" + args + ")", s.funcs[mi].result)
+            else:
+                ri = record_index(s, v.type)
+                type = ""
+                if ri >= 0 and not is_enum(s, v.type):
+                    type = field_type(s, ri, member)
+                if type == "":
+                    fail(s, v.type + " has no field " + member)
+                inner = stored("(" + v.code + ").m_" + member, type, v.writable, "")
+                inner.place = v.place
+                v = inner
+        elif accept(inout s, "["):
+            if not is_list(v.type):
+                fail(s, "cannot index " + v.type)
+            index = expression(inout s, "int")
+            require(s, index, "int")
+            expect(inout s, "]")
+            v = stored("(*" + mangle(v.type) + "_at(" + v.code + ", " + index.code + ", " + line + "))", element(v.type), v.writable, "")
+        else:
+            break
+    return v
+
+# 'spawn name(args...)', a word only in front of a call (so it stays usable
+# as an ordinary name elsewhere): runs the named function on its own
+# thread, giving back a Task<result>. The thread owns every argument: a
+# plain one must be of a type that is copied silently (cloned here, so the
+# caller keeps its own usable value too) or it must be 'take' (moved, as
+# usual); 'inout' is refused outright, since nothing can be shared that way.
+function compile_spawn(inout s: State) -> Value:
+    name = next(inout s)
+    qname = qualify(s, name)
+    fi = func_index(s, qname)
+    if fi < 0:
+        fail(s, "spawn needs a call of a function written in dustinc, not a method")
+    expect(inout s, "(")
+    for i in 0..len(s.funcs[fi].params):
+        if s.funcs[fi].params[i].mode == "inout":
+            fail(s, "a thread cannot share a variable: parameter '" + s.funcs[fi].params[i].name + "' is 'inout'")
+    code = ""
+    count = 0
+    while not accept(inout s, ")"):
+        if count >= len(s.funcs[fi].params):
+            fail(s, "too many arguments for " + s.funcs[fi].name)
+        p = s.funcs[fi].params[count]
+        word = ""
+        if peek(s) == "take":
+            word = next(inout s)
+        arg = expression(inout s, p.type)
+        require(s, arg, p.type)
+        if p.mode == "take":
+            if arg.place and owns(s, p.type):
+                if word != "take":
+                    fail(s, "write 'take' before this argument: the function will own it")
+                arg.code = check_move(inout s, arg)
+        else:
+            if word != "":
+                fail(s, "this parameter is not 'take'")
+            if owns(s, p.type) and not copies(s, p.type):
+                fail(s, "parameter '" + p.name + "' must be 'take': a thread owns what it is given")
+            arg.code = check_move(inout s, arg)
+        if code != "":
+            code += ", "
+        code += arg.code
+        count += 1
+        accept(inout s, ",")
+    if count != len(s.funcs[fi].params):
+        fail(s, "too few arguments for " + s.funcs[fi].name)
+    result = s.funcs[fi].result
+    use_task(inout s, result)
+    mark_spawned(inout s, fi)
+    task = "Task<" + result + ">"
+    s.lits += 1
+    tmp = "spawn_" + str(s.lits)
+    sep = ""
+    if code != "":
+        sep = ", "
+    return value("({ " + ctype(task) + " " + tmp + "; dust_spawn_" + c_ident(qname) + "(&" + tmp + sep + code + "); " + tmp + "; })", task)
+
+function mark_spawned(inout s: State, fi: int):
+    for i in 0..len(s.spawned):
+        if s.spawned[i] == fi:
+            return
+    s.spawned.push(fi)
+
+function unary(inout s: State, want: str) -> Value:
+    line = line_of(s)
+    if peek(s) == "spawn" and s.tokens[s.pos].kind == s.tokens[s.pos + 1].kind and s.tokens[s.pos + 1].line == s.tokens[s.pos].line:
+        next(inout s)
+        return compile_spawn(inout s)
+    if accept(inout s, "-"):
+        v = unary(inout s, want)
+        if not is_number(v.type) or v.type == "u8":
+            fail(s, "cannot negate " + v.type)
+        if v.type == "float" or v.type == "f32" or v.type == "floatnum":
+            return value("(-(" + v.code + "))", v.type)
+        return value("sub_(0, " + v.code + ", " + line + ")", v.type)
+    return postfix(inout s, want)
+
+# The type of two numbers taken together: u8 only with u8 or a literal.
+# A float literal on the left of a binary op does not adapt to a concrete
+# type on the right (unlike a plain number): the main compiler resolves the
+# left side first, so it must already have settled on float/f32 by then.
+function pin_floatnum(v: Value, other: Value, want: str) -> Value:
+    if v.type != "floatnum" or other.type == "number" or other.type == "floatnum":
+        return v
+    if want == "f32":
+        return value(v.code, "f32")
+    return value(v.code, "float")
+
+function joined(s: State, a: Value, b: Value, op: str) -> str:
+    if not is_number(a.type):
+        fail(s, "operator '" + op + "' does not work on " + a.type)
+    if a.type == "number" or a.type == "floatnum":
+        if not is_number(b.type):
+            fail(s, "expected a number, found " + b.type)
+        if a.type == "floatnum" and (b.type == "number" or b.type == "floatnum"):
+            return "floatnum"
+        return b.type
+    require(s, b, a.type)
+    return a.type
+
+function arithmetic(a: Value, b: Value, op: str, type: str, line: str) -> Value:
+    if type == "float" or type == "f32" or type == "floatnum":
+        return value("(" + a.code + " " + op + " " + b.code + ")", type)
+    helper = "add_"
+    if op == "-":
+        helper = "sub_"
+    if op == "*":
+        helper = "mul_"
+    if op == "/":
+        helper = "div_"
+    if op == "%":
+        helper = "mod_"
+    code = helper + "(" + a.code + ", " + b.code + ", " + line + ")"
+    if type == "u8":
+        code = "(int)(" + code + " & 255)"
+    return value(code, type)
+
+function product(inout s: State, want: str) -> Value:
+    v = unary(inout s, want)
+    while peek(s) == "*" or peek(s) == "/" or peek(s) == "%":
+        line = line_of(s)
+        op = next(inout s)
+        right = unary(inout s, want)
+        v = pin_floatnum(v, right, want)
+        type = joined(s, v, right, op)
+        if op == "%" and (type == "float" or type == "f32" or type == "floatnum"):
+            fail(s, "operator '%' does not work on float")
+        v = arithmetic(v, right, op, type, line)
+    return v
+
+function sum(inout s: State, want: str) -> Value:
+    v = product(inout s, want)
+    while peek(s) == "+" or peek(s) == "-":
+        line = line_of(s)
+        op = next(inout s)
+        right = product(inout s, want)
+        if v.type == "str" and op == "+":
+            require(s, right, "str")
+            v = value("cat(" + v.code + ", " + right.code + ")", "str")
+        else:
+            v = pin_floatnum(v, right, want)
+            type = joined(s, v, right, op)
+            v = arithmetic(v, right, op, type, line)
+    return v
+
+function comparison(inout s: State, want: str) -> Value:
+    v = sum(inout s, want)
+    if peek(s) == "==" or peek(s) == "!=" or peek(s) == "<" or peek(s) == ">" or peek(s) == "<=" or peek(s) == ">=":
+        op = next(inout s)
+        right = sum(inout s, v.type)
+        equality = op == "==" or op == "!="
+        if v.type == "str" or v.type == "bool":
+            if not equality:
+                fail(s, "operator '" + op + "' does not work on " + v.type)
+            require(s, right, v.type)
+        elif is_enum(s, v.type):
+            if not equality or not is_plain(s, v.type):
+                fail(s, "operator '" + op + "' does not work on " + v.type)
+            require(s, right, v.type)
+            return value("((" + v.code + ").tag " + op + " (" + right.code + ").tag)", "bool")
+        elif is_function_type(v.type):
+            if not equality:
+                fail(s, "operator '" + op + "' does not work on " + v.type)
+            require(s, right, v.type)
+            code = "F_" + c_ident(v.type) + "_cmp(" + v.code + ", " + right.code + ")"
+            if op == "!=":
+                return value("(" + code + " != 0)", "bool")
+            return value("(" + code + " == 0)", "bool")
+        else:
+            v = pin_floatnum(v, right, "")
+            type = joined(s, v, right, op)
+        if v.type == "str":
+            code = "same(" + v.code + ", " + right.code + ")"
+            if op == "!=":
+                code = "!" + code
+            return value(code, "bool")
+        return value("(" + v.code + " " + op + " " + right.code + ")", "bool")
+    return v
+
+function negation(inout s: State, want: str) -> Value:
+    if accept(inout s, "not"):
+        v = negation(inout s, want)
+        require(s, v, "bool")
+        return value("!(" + v.code + ")", "bool")
+    return comparison(inout s, want)
+
+function conjunction(inout s: State, want: str) -> Value:
+    v = negation(inout s, want)
+    while accept(inout s, "and"):
+        require(s, v, "bool")
+        right = negation(inout s, want)
+        require(s, right, "bool")
+        v = value("(" + v.code + " && " + right.code + ")", "bool")
+    return v
+
+function expression(inout s: State, want: str) -> Value:
+    v = conjunction(inout s, want)
+    while accept(inout s, "or"):
+        require(s, v, "bool")
+        right = conjunction(inout s, want)
+        require(s, right, "bool")
+        v = value("(" + v.code + " || " + right.code + ")", "bool")
+    return v
+
+# ---- statements ----
+
+# A new variable, visible until the end of its block. Returns its name in C.
+function declare(inout s: State, name: str, type: str) -> str:
+    cname = "v_" + name + "_" + str(len(s.vars))
+    s.vars.push(Var(name = name, type = type, cname = cname, by_ref = false, writable = true, declare = true, visible = true, bound = false, moved = false))
+    return cname
+
+function emit(inout s: State, text: str):
+    s.body.push(text)
+
+# Frees every local still holding memory at this point (everything visible,
+# declared, not a match binding, not already moved), except one by name: the
+# value a return statement is taking out. Called before a return, and in
+# place of a plain end-of-block drop when control cannot fall off the end.
+function drop_live_locals(inout s: State, except_root: str):
+    for i in 0..len(s.vars):
+        v = s.vars[i]
+        if v.visible and v.declare and not v.bound and not v.moved and v.name != except_root and owns(s, v.type):
+            emit(inout s, drop_call(v.type, v.cname) + ";")
+
+# Every statement says whether the function surely returns there.
+function block(inout s: State) -> bool:
+    expect(inout s, ":")
+    skip_lines(inout s)
+    expect(inout s, "<indent>")
+    mark = len(s.vars)
+    returns = false
+    while not accept(inout s, "<dedent>"):
+        if statement(inout s):
+            returns = true
+        skip_lines(inout s)
+    if not returns:
+        for i in mark..len(s.vars):
+            v = s.vars[i]
+            if v.visible and v.declare and not v.bound and not v.moved and owns(s, v.type):
+                emit(inout s, drop_call(v.type, v.cname) + ";")
+    for i in mark..len(s.vars):
+        s.vars[i].visible = false
+    return returns
+
+function condition_of(inout s: State) -> str:
+    condition = expression(inout s, "bool")
+    require(s, condition, "bool")
+    return condition.code
+
+function if_statement(inout s: State) -> bool:
+    emit(inout s, "if (" + condition_of(inout s) + ") {")
+    # A move the condition itself made applies to both arms alike; only a
+    # move made inside one arm's own block is undone before trying the other.
+    mark = len(s.vars)
+    before: List<bool> = List()
+    for i in 0..mark:
+        before.push(s.vars[i].moved)
+    returns = block(inout s)
+    emit(inout s, "}")
+    after_if: List<bool> = List()
+    for i in 0..mark:
+        after_if.push(s.vars[i].moved)
+        s.vars[i].moved = before[i]
+    other = false
+    if accept(inout s, "elif"):
+        emit(inout s, "else {")
+        other = if_statement(inout s)
+        emit(inout s, "}")
+    elif accept(inout s, "else"):
+        emit(inout s, "else {")
+        other = block(inout s)
+        emit(inout s, "}")
+    for i in 0..mark:
+        if after_if[i]:
+            s.vars[i].moved = true
+    return returns and other
+
+function loop_body(inout s: State):
+    outer = s.breaks
+    s.breaks = 0
+    s.depth += 1
+    s.loop_marks.push(len(s.vars))
+    block(inout s)
+    s.loop_marks.pop()
+    s.depth -= 1
+    s.last_breaks = s.breaks
+    s.breaks = outer
+
+# The variables of `case Variant(a, b)`: copies to read, not to change.
+function bind(inout s: State, subject: str, ri: int, vi: int):
+    variant = s.records[ri].variants[vi].name
+    first = s.records[ri].variants[vi].first
+    count = s.records[ri].variants[vi].count
+    names = 0
+    used: List<str> = List()
+    if accept(inout s, "("):
+        while not accept(inout s, ")"):
+            name = next(inout s)
+            if names < count and name != "_":
+                for i in 0..len(used):
+                    if used[i] == name:
+                        fail(s, "'" + name + "' is bound twice")
+                used.push(name)
+                type = s.records[ri].fields[first + names].type
+                cname = declare(inout s, name, type)
+                at = len(s.vars) - 1
+                s.vars[at].writable = false
+                s.vars[at].bound = true
+                emit(inout s, cname + " = " + subject + ".m_" + s.records[ri].fields[first + names].name + ";")
+            names += 1
+            accept(inout s, ",")
+    if names != count:
+        fail(s, "variant '" + variant + "' has " + str(count) + " field(s)")
+
+function match_statement(inout s: State) -> bool:
+    start = s.pos
+    subject = expression(inout s, "")
+    type = subject.type
+    if type == "number":
+        type = "int"
+    if type == "floatnum":
+        type = "float"
+    ri = record_index(s, type)
+    on_enum = is_enum(s, type)
+    if not on_enum and type != "int" and type != "u8":
+        fail(s, "match needs an enum or an integer, found " + type)
+    s.matches += 1
+    held = "match_" + str(s.matches)
+    emit(inout s, "{ " + ctype(type) + " " + held + " = " + subject.code + ";")
+    expect(inout s, ":")
+    skip_lines(inout s)
+    expect(inout s, "<indent>")
+    handled: List<str> = List()
+    wildcard = false
+    returns = true
+    branches = 0
+    while not accept(inout s, "<dedent>"):
+        expect(inout s, "case")
+        if wildcard or (on_enum and len(handled) == len(s.records[ri].variants)):
+            s.pos -= 1
+            fail(s, "this case can never be reached")
+        word = next(inout s)
+        head = "if ("
+        if branches > 0:
+            head = "else if ("
+        branches += 1
+        mark = len(s.vars)
+        if word == "_":
+            wildcard = true
+            emit(inout s, head + "1) {")
+        elif on_enum:
+            if word == type and accept(inout s, "."):
+                word = next(inout s)
+            vi = variant_index(s, ri, word)
+            if vi < 0:
+                fail(s, type + " has no variant '" + word + "'")
+            for i in 0..len(handled):
+                if handled[i] == word:
+                    fail(s, "variant '" + word + "' is already handled")
+            handled.push(word)
+            emit(inout s, head + held + ".tag == " + str(vi) + ") {")
+            bind(inout s, held, ri, vi)
+        else:
+            if word == "-":
+                word = "-" + next(inout s)
+            elif len(word) == 0 or not is_digit(word.byte(0)):
+                fail(s, "expected a number or '_'")
+            for i in 0..len(handled):
+                if handled[i] == word:
+                    fail(s, "this value is already handled")
+            handled.push(word)
+            emit(inout s, head + held + " == " + word + "LL) {")
+        if not block(inout s):
+            returns = false
+        for i in mark..len(s.vars):
+            s.vars[i].visible = false
+        emit(inout s, "}")
+        skip_lines(inout s)
+    if not wildcard:
+        back = s.pos
+        s.pos = start
+        if not on_enum:
+            fail(s, "match on an integer needs 'case _'")
+        for i in 0..len(s.records[ri].variants):
+            found = false
+            for j in 0..len(handled):
+                if handled[j] == s.records[ri].variants[i].name:
+                    found = true
+            if not found:
+                fail(s, "match does not handle '" + s.records[ri].variants[i].name + "'")
+        s.pos = back
+        emit(inout s, "else die(0, \"unreachable\");")
+    emit(inout s, "}")
+    return returns and branches > 0
+
+function statement(inout s: State) -> bool:
+    if accept(inout s, "if"):
+        return if_statement(inout s)
+    if accept(inout s, "match"):
+        return match_statement(inout s)
+    if accept(inout s, "while"):
+        forever = peek(s) == "true"
+        emit(inout s, "while (" + condition_of(inout s) + ") {")
+        loop_body(inout s)
+        emit(inout s, "}")
+        return forever and s.last_breaks == 0
+    if accept(inout s, "for"):
+        name = next(inout s)
+        expect(inout s, "in")
+        first = expression(inout s, "int")
+        require(s, first, "int")
+        expect(inout s, "..")
+        last = expression(inout s, "int")
+        require(s, last, "int")
+        mark = len(s.vars)
+        counter = declare(inout s, name, "int")
+        s.loops += 1
+        end = "end_" + str(s.loops)
+        emit(inout s, "{ I " + end + " = " + last.code + ";")
+        emit(inout s, "for (" + counter + " = " + first.code + "; " + counter + " < " + end + "; ++" + counter + ") {")
+        loop_body(inout s)
+        emit(inout s, "} }")
+        s.vars[mark].visible = false
+    elif accept(inout s, "return"):
+        result = s.result
+        if peek(s) == "<nl>":
+            if result != "void":
+                fail(s, "this function must return " + result)
+            drop_live_locals(inout s, "")
+            emit(inout s, "return;")
+        else:
+            v = expression(inout s, result)
+            if result == "void":
+                fail(s, "this function returns nothing")
+            require(s, v, result)
+            if v.root == "":
+                v.code = check_move(inout s, v)
+                # Not a bare variable: its C text may still read a local
+                # that drop_live_locals is about to free (one it only
+                # borrowed, e.g. a List<T> passed to a plain parameter).
+                # Capture it first, so the locals drop only once nothing
+                # further needs them.
+                s.lits += 1
+                tmp = "ret_" + str(s.lits)
+                emit(inout s, ctype(result) + " " + tmp + " = " + v.code + ";")
+                v.code = tmp
+            drop_live_locals(inout s, v.root)
+            emit(inout s, "return " + v.code + ";")
+        return true
+    elif peek(s) == "break" or peek(s) == "continue":
+        if s.depth == 0:
+            fail(s, "'" + peek(s) + "' outside a loop")
+        word = next(inout s)
+        if word == "break":
+            s.breaks += 1
+        emit(inout s, word + ";")
+    elif accept(inout s, "pass"):
+        emit(inout s, ";")
+    elif accept(inout s, "unsafe"):
+        return block(inout s)
+    else:
+        simple(inout s)
+    return false
+
+# An assignment, a new variable or a call.
+function simple(inout s: State):
+    name = peek(s)
+    after = s.tokens[s.pos + 1].text
+    if kind(s) == "name" and (after == ":" or (after == "=" and var_index(s, name) < 0)):
+        old = var_index(s, name)
+        if old >= 0 and not s.vars[old].bound:
+            fail(s, "'" + name + "' is already defined")
+        next(inout s)
+        type = ""
+        if accept(inout s, ":"):
+            type = parse_type(inout s)
+            check_type(s, type)
+        expect(inout s, "=")
+        v = expression(inout s, type)
+        if type == "":
+            type = v.type
+            if type == "number":
+                type = "int"
+            if type == "floatnum":
+                type = "float"
+        require(s, v, type)
+        if type == "void":
+            fail(s, "this gives no value")
+        v.code = check_move(inout s, v)
+        cname = declare(inout s, name, type)
+        emit(inout s, cname + " = " + v.code + ";")
+        return
+    called = peek(s)
+    if called == "spawn" and s.tokens[s.pos].kind == s.tokens[s.pos + 1].kind and s.tokens[s.pos + 1].line == s.tokens[s.pos].line:
+        fail(s, "keep the Task in a variable, or the thread is waited for at once")
+    target = postfix(inout s, "")
+    line = line_of(s)
+    if accept(inout s, "="):
+        check_writable(s, target)
+        v = expression(inout s, target.type)
+        require(s, v, target.type)
+        v.code = check_move(inout s, v)
+        emit(inout s, target.code + " = " + v.code + ";")
+    elif peek(s) == "+=" or peek(s) == "-=":
+        op = next(inout s).slice(0, 1)
+        check_writable(s, target)
+        v = expression(inout s, target.type)
+        if target.type == "str" and op == "+":
+            require(s, v, "str")
+            emit(inout s, target.code + " = cat(" + target.code + ", " + v.code + ");")
+        else:
+            type = joined(s, target, v, op)
+            result = arithmetic(target, v, op, type, line)
+            emit(inout s, target.code + " = " + result.code + ";")
+    else:
+        if target.place:
+            fail(s, "'" + called + "' does nothing here")
+        emit(inout s, target.code + ";")
+
+# ---- writing C ----
+
+function signature(s: State, fi: int) -> str:
+    code = "static " + ctype(s.funcs[fi].result) + " f_" + c_ident(s.funcs[fi].name) + "("
+    for i in 0..len(s.funcs[fi].params):
+        if i > 0:
+            code += ", "
+        code += ctype(s.funcs[fi].params[i].type)
+        if s.funcs[fi].params[i].mode == "inout":
+            code += "*"
+        code += " v_" + s.funcs[fi].params[i].name + "_" + str(i)
+    if len(s.funcs[fi].params) == 0:
+        code += "void"
+    return code + ")"
+
+function save(path: str, line: str):
+    if not __file_write(path, line + "\n", true):
+        print("cannot write " + path)
+
+function write_runtime(path: str):
+    if not __file_write(path, "/* written by selfhost/dustc.dust */\n", false):
+        print("cannot write " + path)
+    save(path, "#include <stdio.h>")
+    save(path, "#include <stdlib.h>")
+    save(path, "#include <string.h>")
+    save(path, "#include <stdbool.h>")
+    save(path, "#ifndef _WIN32")
+    save(path, "#include <pthread.h>")
+    save(path, "#include <semaphore.h>")
+    save(path, "#endif")
+    save(path, "typedef long long I;")
+    save(path, "typedef struct { void (*drop)(void*); void* (*clone)(void*); } FEnvHead;")
+    save(path, "typedef struct { const char* p; I n; } Str;")
+    save(path, "#define S(x) ((Str){x, (I)sizeof(x) - 1})")
+    save(path, "static void die(int line, const char* m) { fflush(stdout); fprintf(stderr, \"panic at line %d: %s\\n\", line, m); exit(101); }")
+    save(path, "static I add_(I a, I b, int l) { I r; if (__builtin_add_overflow(a, b, &r)) die(l, \"integer overflow\"); return r; }")
+    save(path, "static I sub_(I a, I b, int l) { I r; if (__builtin_sub_overflow(a, b, &r)) die(l, \"integer overflow\"); return r; }")
+    save(path, "static I mul_(I a, I b, int l) { I r; if (__builtin_mul_overflow(a, b, &r)) die(l, \"integer overflow\"); return r; }")
+    save(path, "static I div_(I a, I b, int l) { if (!b) die(l, \"division by zero\"); if (b == -1) return sub_(0, a, l); return a / b; }")
+    save(path, "static I mod_(I a, I b, int l) { if (!b) die(l, \"division by zero\"); if (b == -1) return 0; return a % b; }")
+    save(path, "static Str join_(const char* a, I m, const char* b, I n) { char* p = malloc(m + n + 1); memcpy(p, a, m); memcpy(p + m, b, n); p[m + n] = 0; Str r = {p, m + n}; return r; }")
+    save(path, "static Str cat(Str a, Str b) { return join_(a.p, a.n, b.p, b.n); }")
+    save(path, "static int same(Str a, Str b) { return a.n == b.n && !memcmp(a.p, b.p, a.n); }")
+    save(path, "static Str num(I v) { char b[32]; int n = sprintf(b, \"%lld\", v); return join_(b, n, \"\", 0); }")
+    save(path, "static Str numf(double v) { char b[40]; int n = sprintf(b, \"%.15g\", v); if (!strpbrk(b, \".einE\")) { b[n] = '.'; b[n + 1] = '0'; n += 2; } return join_(b, n, \"\", 0); }")
+    save(path, "static I float_to_int_(double v, int l) { if (!(v >= -9223372036854775808.0 && v < 9223372036854775808.0)) die(l, \"float value does not fit in the integer type\"); return (I)v; }")
+    save(path, "static Str flag(int v) { return v ? S(\"true\") : S(\"false\"); }")
+    save(path, "static Str chr_(int c) { char b = (char)c; return join_(&b, 1, \"\", 0); }")
+    save(path, "static int byte_(Str s, I i, int l) { if (i < 0 || i >= s.n) die(l, \"string index out of bounds\"); return (unsigned char)s.p[i]; }")
+    save(path, "static Str slice_(Str s, I a, I b, int l) { if (a < 0 || b < a || b > s.n) die(l, \"slice out of bounds\"); return join_(s.p + a, b - a, \"\", 0); }")
+    save(path, "static void show(Str s) { fwrite(s.p, 1, s.n, stdout); }")
+    save(path, "static Str input_(Str prompt) { char b[4096]; show(prompt); fflush(stdout); if (!fgets(b, sizeof b, stdin)) return S(\"\"); b[strcspn(b, \"\\r\\n\")] = 0; return join_(b, strlen(b), \"\", 0); }")
+    save(path, "static Str file_read(Str path, int* ok) { FILE* f = fopen(path.p, \"rb\"); *ok = 0; if (!f) return S(\"\"); fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); char* p = malloc(n + 1); *ok = fread(p, 1, n, f) == (size_t)n; p[n] = 0; fclose(f); Str r = {p, n}; return r; }")
+    save(path, "static int file_write(Str path, Str text, int append) { FILE* f = fopen(path.p, append ? \"ab\" : \"wb\"); if (!f) return 0; int ok = fwrite(text.p, 1, text.n, f) == (size_t)text.n; return !fclose(f) && ok; }")
+    # Command-line arguments, own executable path, and child processes. Set
+    # once, from argc/argv, at the start of generated main().
+    save(path, "static int dust_argc;")
+    save(path, "static char** dust_argv;")
+    save(path, "static I args_count_(void) { return dust_argc > 0 ? dust_argc - 1 : 0; }")
+    save(path, "static Str arg_at_(I i, int l) { if (i < 0 || i + 1 >= dust_argc) die(l, \"command-line argument index out of bounds\"); return join_(dust_argv[i + 1], strlen(dust_argv[i + 1]), \"\", 0); }")
+    save(path, "#ifdef _WIN32")
+    save(path, "__declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(void*, char*, unsigned long);")
+    save(path, "__declspec(dllimport) unsigned long __stdcall GetFileAttributesA(const char*);")
+    # Sizeof(STARTUPINFOA) is fixed by the Windows ABI, and different on Win32
+    # and Win64; CreateProcessA only needs it zeroed, with 'cb' set to its own
+    # size, so the exact field layout does not matter. PROCESS_INFORMATION's
+    # own two handles do matter (hProcess is read back), so that one gets its
+    # real fields.
+    save(path, "#ifdef _WIN64")
+    save(path, "typedef struct { unsigned long cb; unsigned char reserved[100]; } DUST_STARTUPINFOA;")
+    save(path, "#else")
+    save(path, "typedef struct { unsigned long cb; unsigned char reserved[64]; } DUST_STARTUPINFOA;")
+    save(path, "#endif")
+    save(path, "typedef struct { void* hProcess; void* hThread; unsigned long pid, tid; } DUST_PROCESS_INFORMATION;")
+    save(path, "__declspec(dllimport) int __stdcall CreateProcessA(const char*, char*, void*, void*, int, unsigned long, void*, const char*, DUST_STARTUPINFOA*, DUST_PROCESS_INFORMATION*);")
+    save(path, "__declspec(dllimport) int __stdcall GetExitCodeProcess(void*, unsigned long*);")
+    save(path, "__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void*, unsigned long);")
+    save(path, "__declspec(dllimport) int __stdcall CloseHandle(void*);")
+    save(path, "#else")
+    save(path, "#include <unistd.h>")
+    save(path, "#include <sys/wait.h>")
+    save(path, "#include <sys/stat.h>")
+    save(path, "#endif")
+    save(path, "static Str exe_path_(void) {")
+    save(path, "#ifdef _WIN32")
+    save(path, "    char buf[4096]; unsigned long n = GetModuleFileNameA(0, buf, sizeof buf);")
+    save(path, "    return join_(buf, n, \"\", 0);")
+    save(path, "#else")
+    save(path, "    char buf[4096]; long n = readlink(\"/proc/self/exe\", buf, sizeof buf);")
+    save(path, "    return join_(buf, n > 0 ? n : 0, \"\", 0);")
+    save(path, "#endif")
+    save(path, "}")
+    save(path, "static int path_exists_(Str path) {")
+    save(path, "#ifdef _WIN32")
+    save(path, "    return GetFileAttributesA(path.p) != 0xFFFFFFFFul;")
+    save(path, "#else")
+    save(path, "    struct stat st; return stat(path.p, &st) == 0;")
+    save(path, "#endif")
+    save(path, "}")
+    # 127, as a shell would: nothing ran, whether because there was nothing to
+    # run or the program named could not be started.
+    save(path, "static I run_process_(Str* items, I count) {")
+    save(path, "    if (!count) return 127;")
+    save(path, "#ifdef _WIN32")
+    # With a null application name, CreateProcess only recognizes a
+    # directory in argv[0] by a backslash, not '/': a relative path given
+    # with forward slashes (as dust code naturally writes paths) would
+    # otherwise be treated as a bare, unfindable module name.
+    save(path, "    I cap = 1;")
+    save(path, "    for (I a = 0; a < count; ++a) cap += items[a].n * 4 + 3;")
+    save(path, "    char* cmd = malloc((size_t)cap);")
+    save(path, "    if (!cmd) return -1;")
+    save(path, "    I n = 0;")
+    save(path, "    for (I a = 0; a < count; ++a) {")
+    save(path, "        if (a) cmd[n++] = ' ';")
+    save(path, "        cmd[n++] = '\"';")
+    save(path, "        I slashes = 0;")
+    save(path, "        for (I k = 0; k < items[a].n; ++k) {")
+    save(path, "            char c = items[a].p[k];")
+    save(path, "            if (a == 0 && c == '/') c = '\\\\';")
+    save(path, "            if (c == '\\\\') { ++slashes; continue; }")
+    save(path, "            I reps = c == '\"' ? slashes * 2 + 1 : slashes;")
+    save(path, "            for (I r = 0; r < reps; ++r) cmd[n++] = '\\\\';")
+    save(path, "            slashes = 0;")
+    save(path, "            cmd[n++] = c;")
+    save(path, "        }")
+    save(path, "        for (I r = 0; r < slashes * 2; ++r) cmd[n++] = '\\\\';")
+    save(path, "        cmd[n++] = '\"';")
+    save(path, "    }")
+    save(path, "    cmd[n] = 0;")
+    save(path, "    DUST_STARTUPINFOA startup;")
+    save(path, "    DUST_PROCESS_INFORMATION process;")
+    save(path, "    memset(&startup, 0, sizeof startup);")
+    save(path, "    memset(&process, 0, sizeof process);")
+    save(path, "    startup.cb = sizeof startup;")
+    save(path, "    I code = 127;")
+    save(path, "    if (CreateProcessA(0, cmd, 0, 0, 1, 0, 0, 0, &startup, &process)) {")
+    save(path, "        WaitForSingleObject(process.hProcess, 0xFFFFFFFFul);")
+    save(path, "        unsigned long exit_code = 1;")
+    save(path, "        GetExitCodeProcess(process.hProcess, &exit_code);")
+    save(path, "        CloseHandle(process.hThread);")
+    save(path, "        CloseHandle(process.hProcess);")
+    save(path, "        code = (I)exit_code;")
+    save(path, "    }")
+    save(path, "    free(cmd);")
+    save(path, "    return code;")
+    save(path, "#else")
+    save(path, "    char** argv = malloc((size_t)(count + 1) * sizeof(char*));")
+    save(path, "    if (!argv) return -1;")
+    save(path, "    I made = 0;")
+    save(path, "    for (; made < count; ++made) {")
+    save(path, "        char* copy = malloc((size_t)items[made].n + 1);")
+    save(path, "        if (!copy) break;")
+    save(path, "        memcpy(copy, items[made].p, (size_t)items[made].n);")
+    save(path, "        copy[items[made].n] = 0;")
+    save(path, "        argv[made] = copy;")
+    save(path, "    }")
+    save(path, "    I code = -1;")
+    save(path, "    if (made == count) {")
+    save(path, "        argv[count] = 0;")
+    save(path, "        code = 127;")
+    save(path, "        pid_t pid = fork();")
+    save(path, "        if (pid == 0) { execvp(argv[0], argv); _exit(127); }")
+    save(path, "        if (pid > 0) { int status; waitpid(pid, &status, 0); if (WIFEXITED(status)) code = WEXITSTATUS(status); }")
+    save(path, "    }")
+    save(path, "    for (I i = 0; i < made; ++i) free(argv[i]);")
+    save(path, "    free(argv);")
+    save(path, "    return code;")
+    save(path, "#endif")
+    save(path, "}")
+    # A thread: 'spawn' heap-allocates one of these (as the head of a
+    # bigger block holding the arguments and, if any, the result - written
+    # per spawned function by write_spawns), starts it, and hands back a
+    # Task that points at it.
+    save(path, "typedef struct dust_job {")
+    save(path, "    void (*run)(struct dust_job*);")
+    save(path, "#ifdef _WIN32")
+    save(path, "    void* thread;")
+    save(path, "#else")
+    save(path, "    pthread_t thread;")
+    save(path, "#endif")
+    save(path, "} dust_job;")
+    save(path, "#ifdef _WIN32")
+    save(path, "__declspec(dllimport) void* __stdcall CreateThread(void*, size_t, unsigned long(__stdcall*)(void*), void*, unsigned long, unsigned long*);")
+    save(path, "__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void*, unsigned long);")
+    save(path, "__declspec(dllimport) int __stdcall CloseHandle(void*);")
+    save(path, "static unsigned long __stdcall dust_thread_main(void* job) { ((dust_job*)job)->run((dust_job*)job); return 0; }")
+    save(path, "#else")
+    save(path, "static void* dust_thread_main(void* job) { ((dust_job*)job)->run((dust_job*)job); return 0; }")
+    save(path, "#endif")
+    save(path, "static void dust_job_start(dust_job* job, void (*run)(dust_job*)) {")
+    save(path, "    int started;")
+    save(path, "    job->run = run;")
+    save(path, "    fflush(stdout);")
+    save(path, "#ifdef _WIN32")
+    save(path, "    job->thread = CreateThread(0, 0, dust_thread_main, job, 0, 0);")
+    save(path, "    started = job->thread != 0;")
+    save(path, "#else")
+    save(path, "    started = pthread_create(&job->thread, 0, dust_thread_main, job) == 0;")
+    save(path, "#endif")
+    save(path, "    if (!started) die(0, \"cannot start a thread\");")
+    save(path, "}")
+    save(path, "static void dust_job_wait(dust_job* job) {")
+    save(path, "#ifdef _WIN32")
+    save(path, "    WaitForSingleObject(job->thread, 0xFFFFFFFFul);")
+    save(path, "    CloseHandle(job->thread);")
+    save(path, "#else")
+    save(path, "    pthread_join(job->thread, 0);")
+    save(path, "#endif")
+    save(path, "}")
+    # A Channel is a handle on one of these queues (refcounted, so cloning
+    # a Channel only adds a handle, same queue): a classic two-semaphore
+    # design - 'lock' guards the linked list, 'ready' counts the values
+    # waiting (plus one once closed, so every blocked receiver wakes up).
+    save(path, "#ifdef _WIN32")
+    save(path, "__declspec(dllimport) void* __stdcall CreateSemaphoreA(void*, long, long, const char*);")
+    save(path, "__declspec(dllimport) int __stdcall ReleaseSemaphore(void*, long, long*);")
+    save(path, "typedef void* dust_sem;")
+    save(path, "static void dust_sem_init(dust_sem* s, long count) { *s = CreateSemaphoreA(0, count, 0x7FFFFFFF, 0); if (!*s) die(0, \"cannot create a channel\"); }")
+    save(path, "static void dust_sem_wait(dust_sem* s) { WaitForSingleObject(*s, 0xFFFFFFFFul); }")
+    save(path, "static void dust_sem_post(dust_sem* s) { ReleaseSemaphore(*s, 1, 0); }")
+    save(path, "static void dust_sem_free(dust_sem* s) { CloseHandle(*s); }")
+    save(path, "#else")
+    save(path, "typedef sem_t dust_sem;")
+    save(path, "static void dust_sem_init(dust_sem* s, long count) { sem_init(s, 0, (unsigned)count); }")
+    save(path, "static void dust_sem_wait(dust_sem* s) { while (sem_wait(s) != 0) {} }")
+    save(path, "static void dust_sem_post(dust_sem* s) { sem_post(s); }")
+    save(path, "static void dust_sem_free(dust_sem* s) { sem_destroy(s); }")
+    save(path, "#endif")
+    save(path, "typedef struct dust_node { struct dust_node* next; } dust_node;")
+    save(path, "typedef struct { dust_sem lock, ready; dust_node *head, *tail; long refs; bool closed; } dust_queue;")
+    save(path, "static dust_queue* dust_queue_new(void) {")
+    save(path, "    dust_queue* q = (dust_queue*)malloc(sizeof *q);")
+    save(path, "    dust_sem_init(&q->lock, 1);")
+    save(path, "    dust_sem_init(&q->ready, 0);")
+    save(path, "    q->head = q->tail = NULL;")
+    save(path, "    q->refs = 1;")
+    save(path, "    q->closed = false;")
+    save(path, "    return q;")
+    save(path, "}")
+    save(path, "static void dust_queue_put(dust_queue* q, dust_node* node, int line) {")
+    save(path, "    node->next = NULL;")
+    save(path, "    dust_sem_wait(&q->lock);")
+    save(path, "    if (q->closed) die(line, \"send on a closed channel\");")
+    save(path, "    if (q->tail) q->tail->next = node; else q->head = node;")
+    save(path, "    q->tail = node;")
+    save(path, "    dust_sem_post(&q->lock);")
+    save(path, "    dust_sem_post(&q->ready);")
+    save(path, "}")
+    save(path, "static dust_node* dust_queue_take(dust_queue* q) {")
+    save(path, "    dust_node* node;")
+    save(path, "    dust_sem_wait(&q->ready);")
+    save(path, "    dust_sem_wait(&q->lock);")
+    save(path, "    node = q->head;")
+    save(path, "    if (node) { q->head = node->next; if (!q->head) q->tail = NULL; }")
+    save(path, "    dust_sem_post(&q->lock);")
+    save(path, "    if (!node) dust_sem_post(&q->ready);")
+    save(path, "    return node;")
+    save(path, "}")
+    save(path, "static void dust_queue_close(dust_queue* q) {")
+    save(path, "    bool first;")
+    save(path, "    dust_sem_wait(&q->lock);")
+    save(path, "    first = !q->closed;")
+    save(path, "    q->closed = true;")
+    save(path, "    dust_sem_post(&q->lock);")
+    save(path, "    if (first) dust_sem_post(&q->ready);")
+    save(path, "}")
+
+# A function value is {code, env}: code is called directly if env is NULL
+# (a closure with nothing of its own, main's distinction without one), or
+# else with env as an extra first argument, through a thunk that unpacks
+# it (written by write_lambdas, once a lambda using this type is seen).
+# Each distinct function(...)->... type gets this once: its own typedef,
+# and these four generic helpers, shared by every closure of that type
+# regardless of what each one individually captures.
+function write_funcsigs(s: State, path: str):
+    for i in 0..len(s.funcsigs):
+        sig = s.funcsigs[i].clone()
+        fn = "F_" + c_ident(sig.type)
+        result_c = ctype(sig.result)
+        returns = sig.result != "void"
+        types = ""
+        decl = ""
+        args = ""
+        for j in 0..len(sig.params):
+            if j > 0:
+                types += ", "
+                args += ", "
+            types += ctype(sig.params[j])
+            decl += ", " + ctype(sig.params[j]) + " a" + str(j)
+            args += "a" + str(j)
+        save(path, "typedef struct { void* code; void* env; } " + fn + ";")
+        save(path, "static void " + fn + "_drop(" + fn + " v) { if (v.env) ((FEnvHead*)v.env)->drop(v.env); }")
+        save(path, "static " + fn + " " + fn + "_clone(" + fn + " v) { if (v.env) v.env = ((FEnvHead*)v.env)->clone(v.env); return v; }")
+        save(path, "static int " + fn + "_cmp(" + fn + " a, " + fn + " b) { return a.code != b.code || a.env != b.env; }")
+        sep = ""
+        if len(sig.params) > 0:
+            sep = ", "
+        with_env = "((" + result_c + " (*)(void*" + sep + types + "))f.code)(f.env" + sep + args + ")"
+        plain_types = types
+        if len(sig.params) == 0:
+            plain_types = "void"
+        plain = "((" + result_c + " (*)(" + plain_types + "))f.code)(" + args + ")"
+        save(path, "static " + result_c + " " + fn + "_call(" + fn + " f" + decl + ") {")
+        if returns:
+            save(path, "    if (f.env) return " + with_env + ";")
+            save(path, "    return " + plain + ";")
+        else:
+            save(path, "    if (f.env) { " + with_env + "; return; }")
+            save(path, "    " + plain + ";")
+        save(path, "}")
+
+# The handle types themselves - {dust_job* job;}, {dust_queue* q;} - need
+# nothing but the runtime, so these, and forward declarations of every
+# function on them, can be written before write_types: a struct or list
+# that holds a Task or a Channel by value needs the handle typedef to lay
+# itself out, and a list or struct whose drop/clone this handle's own
+# element type needs may, in turn, be written before this handle's own
+# functions are (its block or node struct lays the element out by value,
+# so it does need that element type complete - done later, in write_tasks
+# and write_channels, once write_types has run).
+function write_task_channel_decls(s: State, path: str):
+    for i in 0..len(s.tasks):
+        tk = "J_" + c_ident("Task<" + s.tasks[i] + ">")
+        save(path, "typedef struct { dust_job* job; } " + tk + ";")
+        save(path, "static void " + tk + "_drop(" + tk + " t);")
+        save(path, "static " + tk + " " + tk + "_clone(" + tk + " v);")
+    for i in 0..len(s.channels):
+        ch = "H_" + c_ident("Channel<" + s.channels[i] + ">")
+        save(path, "typedef struct { dust_queue* q; } " + ch + ";")
+        save(path, "static void " + ch + "_drop(" + ch + " c);")
+        save(path, "static " + ch + " " + ch + "_clone(" + ch + " c);")
+
+# A Channel<T> is {dust_queue* q;}: one per distinct T, since each needs
+# its own node type to hold a T alongside the generic queue link.
+function write_channels(s: State, path: str):
+    for i in 0..len(s.channels):
+        elem = s.channels[i]
+        type = "Channel<" + elem + ">"
+        ch = "H_" + c_ident(type)
+        node = ch + "_node"
+        item = ctype(elem)
+        save(path, "typedef struct { dust_node link; " + item + " value; } " + node + ";")
+        save(path, "static " + ch + " " + ch + "_new(void) { " + ch + " c; c.q = dust_queue_new(); return c; }")
+        save(path, "static void " + ch + "_close(" + ch + " c) { dust_queue_close(c.q); }")
+        save(path, "static void " + ch + "_send(" + ch + " c, " + item + " value, int line) {")
+        save(path, "    " + node + "* n = (" + node + "*)malloc(sizeof *n);")
+        save(path, "    n->value = value;")
+        save(path, "    dust_queue_put(c.q, &n->link, line);")
+        save(path, "}")
+        save(path, "static int " + ch + "_receive(" + ch + " c, " + item + "* out) {")
+        save(path, "    " + node + "* n = (" + node + "*)dust_queue_take(c.q);")
+        save(path, "    if (!n) return 0;")
+        if owns(s, elem):
+            save(path, "    " + drop_call(elem, "*out") + ";")
+        save(path, "    *out = n->value;")
+        save(path, "    free(n);")
+        save(path, "    return 1;")
+        save(path, "}")
+        save(path, "static void " + ch + "_drop(" + ch + " c) {")
+        save(path, "    dust_queue* q = c.q;")
+        save(path, "    if (!q) return;")
+        save(path, "    if (--q->refs) return;")
+        save(path, "    while (q->head) {")
+        save(path, "        " + node + "* n = (" + node + "*)q->head;")
+        save(path, "        q->head = n->link.next;")
+        if owns(s, elem):
+            save(path, "        " + drop_call(elem, "n->value") + ";")
+        save(path, "        free(n);")
+        save(path, "    }")
+        save(path, "    dust_sem_free(&q->lock);")
+        save(path, "    dust_sem_free(&q->ready);")
+        save(path, "    free(q);")
+        save(path, "}")
+        save(path, "static " + ch + " " + ch + "_clone(" + ch + " c) { if (c.q) c.q->refs++; return c; }")
+
+# A Task<R> is {dust_job* job;}. The thread's own run function (written
+# per spawned function by write_spawns) stores its result, if any, right
+# after the shared dust_job head, in a block only it and these three know
+# the layout of.
+function write_tasks(s: State, path: str):
+    for i in 0..len(s.tasks):
+        result = s.tasks[i]
+        type = "Task<" + result + ">"
+        tk = "J_" + c_ident(type)
+        block = tk + "_block"
+        returns = result != "void"
+        if returns:
+            save(path, "typedef struct { dust_job head; " + ctype(result) + " result; } " + block + ";")
+        if returns:
+            save(path, "static " + ctype(result) + " " + tk + "_join(" + tk + " t) {")
+            save(path, "    " + ctype(result) + " out;")
+            save(path, "    dust_job_wait(t.job);")
+            save(path, "    out = ((" + block + "*)t.job)->result;")
+            save(path, "    free(t.job);")
+            save(path, "    return out;")
+            save(path, "}")
+        else:
+            save(path, "static void " + tk + "_join(" + tk + " t) {")
+            save(path, "    dust_job_wait(t.job);")
+            save(path, "    free(t.job);")
+            save(path, "}")
+        save(path, "static void " + tk + "_drop(" + tk + " t) {")
+        save(path, "    if (!t.job) return;")
+        save(path, "    dust_job_wait(t.job);")
+        if returns and owns(s, result):
+            save(path, "    " + drop_call(result, "((" + block + "*)t.job)->result") + ";")
+        save(path, "    free(t.job);")
+        save(path, "}")
+        # Never called: is_unique() makes the checker refuse to copy a Task.
+        save(path, "static " + tk + " " + tk + "_clone(" + tk + " v) { (void)v; " + tk + " r; r.job = 0; return r; }")
+
+# One spawn helper trio per distinct function ever spawned (not per call
+# site): a block holding dust_job plus a copy of every argument and, if
+# any, the result; its own run function, called on the new thread; and
+# the function that allocates the block, starts the thread and fills in
+# the caller's Task. A plain (non-'take') argument is dropped once the
+# run function is done with it - a 'take' argument is the callee's to
+# keep, exactly as in an ordinary call.
+function write_spawns(s: State, path: str):
+    for idx in 0..len(s.spawned):
+        fi = s.spawned[idx]
+        cname = c_ident(s.funcs[fi].name)
+        result = s.funcs[fi].result
+        returns = result != "void"
+        tk = "J_" + c_ident("Task<" + result + ">")
+        block = "Spawn_" + cname
+        # 'result' right after 'head', matching J_xxx_block's own layout
+        # exactly: J_xxx_join()/_drop() read it through that smaller type,
+        # so it must sit at the same offset here as it does there - the
+        # arguments, read only by this function's own dust_run, come after.
+        save(path, "typedef struct {")
+        save(path, "    dust_job head;")
+        if returns:
+            save(path, "    " + ctype(result) + " result;")
+        for i in 0..len(s.funcs[fi].params):
+            save(path, "    " + ctype(s.funcs[fi].params[i].type) + " a" + str(i) + ";")
+        save(path, "} " + block + ";")
+        save(path, "static void dust_run_" + cname + "(dust_job* job) {")
+        save(path, "    " + block + "* p = (" + block + "*)job;")
+        call_args = ""
+        for i in 0..len(s.funcs[fi].params):
+            if i > 0:
+                call_args += ", "
+            call_args += "p->a" + str(i)
+        call = "f_" + cname + "(" + call_args + ")"
+        if returns:
+            save(path, "    p->result = " + call + ";")
+        else:
+            save(path, "    " + call + ";")
+        for i in 0..len(s.funcs[fi].params):
+            p = s.funcs[fi].params[i]
+            if p.mode != "take" and owns(s, p.type):
+                save(path, "    " + drop_call(p.type, "p->a" + str(i)) + ";")
+        save(path, "}")
+        params = tk + "* out"
+        for i in 0..len(s.funcs[fi].params):
+            params += ", " + ctype(s.funcs[fi].params[i].type) + " a" + str(i)
+        save(path, "static void dust_spawn_" + cname + "(" + params + ") {")
+        save(path, "    " + block + "* p = (" + block + "*)malloc(sizeof(" + block + "));")
+        for i in 0..len(s.funcs[fi].params):
+            save(path, "    p->a" + str(i) + " = a" + str(i) + ";")
+        save(path, "    out->job = &p->head;")
+        save(path, "    dust_job_start(&p->head, dust_run_" + cname + ");")
+        save(path, "}")
+
+function write_types(s: State, path: str):
+    for i in 0..len(s.lists):
+        name = "L_" + mangle(s.lists[i])
+        save(path, "typedef struct " + name + " " + name + ";")
+    done: List<bool> = List()
+    for i in 0..len(s.records):
+        done.push(false)
+    for round in 0..len(s.records):
+        for i in 0..len(s.records):
+            ready = not done[i]
+            for j in 0..len(s.records[i].fields):
+                inner = record_index(s, s.records[i].fields[j].type)
+                if inner >= 0 and not done[inner]:
+                    ready = false
+            if ready:
+                done[i] = true
+                save(path, "typedef struct {")
+                if len(s.records[i].variants) > 0:
+                    save(path, "    int tag;")
+                for j in 0..len(s.records[i].fields):
+                    save(path, "    " + ctype(s.records[i].fields[j].type) + " m_" + s.records[i].fields[j].name + ";")
+                save(path, "} T_" + c_ident(s.records[i].name) + ";")
+    for i in 0..len(s.records):
+        if not done[i]:
+            print(s.file + ": error: struct '" + s.records[i].name + "' contains itself")
+            unsafe:
+                exit(1)
+    # Forward declarations, so a drop function may call another one written
+    # later (a struct's and the list's that holds it may need each other).
+    for i in 0..len(s.lists):
+        name = "L_" + mangle(s.lists[i])
+        save(path, "static void " + name + "_drop(" + name + "* a);")
+        save(path, "static " + name + "* " + name + "_clone(" + name + "* a);")
+    for i in 0..len(s.records):
+        if owns(s, s.records[i].name):
+            cname = "T_" + c_ident(s.records[i].name)
+            save(path, "static void " + cname + "_drop(" + cname + " v);")
+            save(path, "static " + cname + " " + cname + "_clone(" + cname + " v);")
+    for i in 0..len(s.lists):
+        name = "L_" + mangle(s.lists[i])
+        item = ctype(s.lists[i])
+        save(path, "struct " + name + " { " + item + "* data; I len, cap; };")
+        save(path, "static " + name + "* " + name + "_new(void) { return calloc(1, sizeof(" + name + ")); }")
+        save(path, "static void " + name + "_push(" + name + "* a, " + item + " v) { if (a->len == a->cap) { a->cap = a->cap ? a->cap * 2 : 8; a->data = realloc(a->data, a->cap * sizeof v); } a->data[a->len++] = v; }")
+        save(path, "static " + item + " " + name + "_pop(" + name + "* a, int l) { if (!a->len) die(l, \"pop from an empty list\"); return a->data[--a->len]; }")
+        save(path, "static " + item + "* " + name + "_at(" + name + "* a, I i, int l) { if (i < 0 || i >= a->len) die(l, \"list index out of bounds\"); return &a->data[i]; }")
+        if owns(s, s.lists[i]):
+            save(path, "static " + name + "* " + name + "_clone(" + name + "* a) { " + name + "* r = calloc(1, sizeof(" + name + ")); r->len = r->cap = a->len; r->data = malloc((r->cap ? r->cap : 1) * sizeof(" + item + ")); for (I i = 0; i < a->len; ++i) r->data[i] = " + clone_call(s.lists[i], "a->data[i]") + "; return r; }")
+            save(path, "static void " + name + "_drop(" + name + "* a) { for (I i = 0; i < a->len; ++i) " + drop_call(s.lists[i], "a->data[i]") + "; free(a->data); free(a); }")
+        else:
+            save(path, "static " + name + "* " + name + "_clone(" + name + "* a) { " + name + "* r = calloc(1, sizeof(" + name + ")); r->len = r->cap = a->len; r->data = malloc((r->cap ? r->cap : 1) * sizeof(" + item + ")); memcpy(r->data, a->data, r->len * sizeof(" + item + ")); return r; }")
+            save(path, "static void " + name + "_drop(" + name + "* a) { free(a->data); free(a); }")
+    for i in 0..len(s.records):
+        if owns(s, s.records[i].name):
+            cname = "T_" + c_ident(s.records[i].name)
+            save(path, "static void " + cname + "_drop(" + cname + " v) {")
+            if len(s.records[i].variants) > 0:
+                save(path, "    switch (v.tag) {")
+                for vi in 0..len(s.records[i].variants):
+                    first = s.records[i].variants[vi].first
+                    count = s.records[i].variants[vi].count
+                    save(path, "    case " + str(vi) + ":")
+                    for j in first..first + count:
+                        if owns(s, s.records[i].fields[j].type):
+                            save(path, "        " + drop_call(s.records[i].fields[j].type, "v.m_" + s.records[i].fields[j].name) + ";")
+                    save(path, "        break;")
+                save(path, "    }")
+            else:
+                for j in 0..len(s.records[i].fields):
+                    if owns(s, s.records[i].fields[j].type):
+                        save(path, "    " + drop_call(s.records[i].fields[j].type, "v.m_" + s.records[i].fields[j].name) + ";")
+            save(path, "}")
+            save(path, "static " + cname + " " + cname + "_clone(" + cname + " v) {")
+            save(path, "    " + cname + " r = v;")
+            if len(s.records[i].variants) > 0:
+                save(path, "    switch (v.tag) {")
+                for vi in 0..len(s.records[i].variants):
+                    first = s.records[i].variants[vi].first
+                    count = s.records[i].variants[vi].count
+                    save(path, "    case " + str(vi) + ":")
+                    for j in first..first + count:
+                        if owns(s, s.records[i].fields[j].type):
+                            save(path, "        r.m_" + s.records[i].fields[j].name + " = " + clone_call(s.records[i].fields[j].type, "v.m_" + s.records[i].fields[j].name) + ";")
+                    save(path, "        break;")
+                save(path, "    }")
+            else:
+                for j in 0..len(s.records[i].fields):
+                    if owns(s, s.records[i].fields[j].type):
+                        save(path, "    r.m_" + s.records[i].fields[j].name + " = " + clone_call(s.records[i].fields[j].type, "v.m_" + s.records[i].fields[j].name) + ";")
+            save(path, "    return r;")
+            save(path, "}")
+
+# One 'function(...)...: expr' literal, now that all list/struct helpers it
+# might capture (clone/drop) are in place: its env (one field per capture,
+# a fresh copy made where it is created), the drop/clone this env's own
+# head points at (found through FEnvHead, so the type's own generic
+# drop/clone, from write_funcsigs, works for any lambda of that type), the
+# thunk its 'code' points at (unpacks env, then calls the lambda's own
+# generated function, already written to s.out), and the factory that
+# builds the whole value from what it captured.
+function write_lambdas(s: State, path: str):
+    for i in 0..len(s.lambdas):
+        lam = s.lambdas[i].clone()
+        fn = "F_" + c_ident(lam.func_type)
+        result_c = ctype(lam.result)
+        returns = lam.result != "void"
+        all_decl = ""
+        for j in 0..len(lam.captured_names):
+            if j > 0:
+                all_decl += ", "
+            all_decl += ctype(lam.captured_types[j]) + " " + lam.captured_cnames[j]
+        for j in 0..len(lam.params):
+            if len(lam.captured_names) > 0 or j > 0:
+                all_decl += ", "
+            all_decl += ctype(lam.params[j].type) + " lp_" + lam.params[j].name + "_" + str(j)
+        if len(all_decl) == 0:
+            all_decl = "void"
+        save(path, "static " + result_c + " " + lam.name + "(" + all_decl + ");")
+        env = lam.name + "_env"
+        save(path, "typedef struct {")
+        save(path, "    FEnvHead head;")
+        for j in 0..len(lam.captured_names):
+            save(path, "    " + ctype(lam.captured_types[j]) + " c" + str(j) + ";")
+        save(path, "} " + env + ";")
+        save(path, "static void " + lam.name + "_drop(void* e) {")
+        save(path, "    " + env + "* p = (" + env + "*)e;")
+        save(path, "    (void)p;")
+        for j in 0..len(lam.captured_names):
+            if owns(s, lam.captured_types[j]):
+                save(path, "    " + drop_call(lam.captured_types[j], "p->c" + str(j)) + ";")
+        save(path, "    free(p);")
+        save(path, "}")
+        save(path, "static void* " + lam.name + "_clone(void* e) {")
+        save(path, "    " + env + "* p = (" + env + "*)e;")
+        save(path, "    " + env + "* r = malloc(sizeof(" + env + "));")
+        save(path, "    r->head = p->head;")
+        for j in 0..len(lam.captured_names):
+            if owns(s, lam.captured_types[j]):
+                save(path, "    r->c" + str(j) + " = " + clone_call(lam.captured_types[j], "p->c" + str(j)) + ";")
+            else:
+                save(path, "    r->c" + str(j) + " = p->c" + str(j) + ";")
+        save(path, "    return r;")
+        save(path, "}")
+        thunk_params = "void* e"
+        for j in 0..len(lam.params):
+            thunk_params += ", " + ctype(lam.params[j].type) + " b" + str(j)
+        save(path, "static " + result_c + " " + lam.name + "_thunk(" + thunk_params + ") {")
+        save(path, "    " + env + "* p = (" + env + "*)e;")
+        call_args = ""
+        for j in 0..len(lam.captured_names):
+            if j > 0:
+                call_args += ", "
+            call_args += "p->c" + str(j)
+        for j in 0..len(lam.params):
+            if len(lam.captured_names) > 0 or j > 0:
+                call_args += ", "
+            call_args += "b" + str(j)
+        if returns:
+            save(path, "    return " + lam.name + "(" + call_args + ");")
+        else:
+            save(path, "    " + lam.name + "(" + call_args + ");")
+        save(path, "}")
+        make_params = ""
+        for j in 0..len(lam.captured_names):
+            if j > 0:
+                make_params += ", "
+            make_params += ctype(lam.captured_types[j]) + " c" + str(j)
+        if len(make_params) == 0:
+            make_params = "void"
+        save(path, "static " + fn + " " + lam.name + "_make(" + make_params + ") {")
+        save(path, "    " + env + "* p = malloc(sizeof(" + env + "));")
+        save(path, "    p->head.drop = " + lam.name + "_drop;")
+        save(path, "    p->head.clone = " + lam.name + "_clone;")
+        for j in 0..len(lam.captured_names):
+            save(path, "    p->c" + str(j) + " = c" + str(j) + ";")
+        save(path, "    " + fn + " made;")
+        save(path, "    made.code = (void*)" + lam.name + "_thunk;")
+        save(path, "    made.env = p;")
+        save(path, "    return made;")
+        save(path, "}")
+
+# ---- second reading: the bodies ----
+
+# Compiles the body of s.funcs[fi] (already registered, with s.pos at its
+# ':'), and appends its C to s.out. Shared by a plain function, a method and
+# a freshly instantiated generic: each gets fi and the position there by its
+# own route.
+function compile_body(inout s: State, fi: int, name: str):
+    s.vars = List()
+    s.body = List()
+    s.result = s.funcs[fi].result
+    s.depth = 0
+    for i in 0..len(s.funcs[fi].params):
+        type = s.funcs[fi].params[i].type
+        mode = s.funcs[fi].params[i].mode
+        param = s.funcs[fi].params[i].name
+        writable = mode == "inout" or mode == "take"
+        s.vars.push(Var(name = param, type = type, cname = "v_" + param + "_" + str(i), by_ref = mode == "inout", writable = writable, declare = false, visible = true, bound = false, moved = false))
+    head = s.pos
+    if s.result != "void":
+        check_type(s, s.result)
+    if not block(inout s) and s.result != "void":
+        s.pos = head
+        fail(s, "function '" + name + "' can reach its end without returning " + s.result)
+    s.out.push(signature(s, fi) + " {")
+    for i in 0..len(s.vars):
+        if s.vars[i].declare:
+            s.out.push(ctype(s.vars[i].type) + " " + s.vars[i].cname + ";")
+    for i in 0..len(s.body):
+        s.out.push(s.body[i])
+    s.out.push("}")
+
+# owner: "" for a plain function (qualified by its module, if any); a
+# struct's qualified name for one of its methods ("Point.area").
+function compile_function(inout s: State, owner: str):
+    name = next(inout s)
+    qname = name
+    if owner != "":
+        qname = owner + "." + name
+    else:
+        qname = qualify(s, name)
+    fi = func_index(s, qname)
+    depth = 0
+    while true:
+        w = next(inout s)
+        if w == "(":
+            depth += 1
+        elif w == ")":
+            depth -= 1
+            if depth == 0:
+                break
+    depth = 0
+    while depth > 0 or peek(s) != ":":
+        w = next(inout s)
+        if w == "(":
+            depth += 1
+        elif w == ")":
+            depth -= 1
+    compile_body(inout s, fi, name)
+
+# Whether a value of `type` can hold one of the record `ri`, through lists too.
+function reaches(s: State, type: str, ri: int, depth: int) -> bool:
+    if is_list(type):
+        return reaches(s, element(type), ri, depth)
+    other = record_index(s, type)
+    if other < 0 or depth > len(s.records):
+        return false
+    if other == ri:
+        return true
+    for i in 0..len(s.records[other].fields):
+        if reaches(s, s.records[other].fields[i].type, ri, depth + 1):
+            return true
+    return false
+
+# Every type written in a struct or a signature must exist.
+function check_signatures(s: State):
+    for i in 0..len(s.records):
+        for j in 0..len(s.records[i].fields):
+            f = s.records[i].fields[j]
+            if not known_type(s, f.type):
+                fail_at(f.file, f.line, "unknown type '" + f.type + "'")
+    for i in 0..len(s.records):
+        # follow the circle and point at the field that closes it
+        current = i
+        for step in 0..len(s.records):
+            following = -1
+            for j in 0..len(s.records[current].fields):
+                type = s.records[current].fields[j].type
+                if following < 0 and reaches(s, type, i, 0):
+                    while is_list(type):
+                        type = element(type)
+                    following = record_index(s, type)
+                    if following == i:
+                        fail_at(s.records[current].fields[j].file, s.records[current].fields[j].line, "type '" + s.records[i].name + "' contains itself")
+            if following < 0:
+                break
+            current = following
+    for i in 0..len(s.funcs):
+        for j in 0..len(s.funcs[i].params):
+            p = s.funcs[i].params[j]
+            if not known_type(s, p.type):
+                fail_at(p.file, p.line, "unknown type '" + p.type + "'")
+
+function compile(file: str, source: str, path: str, take search: List<str>):
+    s = State(tokens = List(), pos = 0, funcs = List(), records = List(), lists = List(), vars = List(), body = List(), loops = 0, file = file, result = "void", depth = 0, breaks = 0, last_breaks = 0, matches = 0, modules = List(), sources = List(), loading = List(), loaded = List(), dir = dirname(file), current_module = "", loop_marks = List(), generic_structs = List(), generic_funcs = List(), traits = List(), type_param_names = List(), type_param_values = List(), out = List(), lits = 0, funcsigs = List(), lambdas = List(), closures = List(), tasks = List(), channels = List(), spawned = List(), search = search)
+    lex(source, inout s.tokens)
+    for i in 0..len(s.tokens):
+        if s.tokens[i].kind == "bad":
+            print(s.file + ":" + str(s.tokens[i].line) + ": error: " + s.tokens[i].text)
+            unsafe:
+                exit(1)
+    collect(inout s)
+    check_bound_names(s)
+    s.sources.push(Source(module = "", file = file, tokens = s.tokens.clone(), aliases = s.modules.clone()))
+    check_signatures(s)
+    main_at = func_index(s, "main")
+    if main_at < 0:
+        fail(s, "there is no main()")
+    if len(s.funcs[main_at].params) > 0:
+        fail(s, "main() takes no parameters")
+    for f in 0..len(s.sources):
+        s.tokens = s.sources[f].tokens.clone()
+        s.pos = 0
+        s.current_module = s.sources[f].module
+        s.file = s.sources[f].file
+        s.modules = s.sources[f].aliases.clone()
+        while peek(s) != "<eof>":
+            if accept(inout s, "function"):
+                name_ahead = s.tokens[s.pos].text
+                if generic_func_index(s, qualify(s, name_ahead)) >= 0:
+                    next(inout s)
+                    type_param_names(inout s)
+                    skip_signature_and_body(inout s)
+                else:
+                    compile_function(inout s, "")
+            elif accept_struct_kw(inout s):
+                name = next(inout s)
+                if peek(s) == "<":
+                    type_param_names(inout s)
+                    expect(inout s, ":")
+                    skip_block(inout s)
+                else:
+                    owner = qualify(s, name)
+                    expect(inout s, ":")
+                    skip_lines(inout s)
+                    expect(inout s, "<indent>")
+                    while not accept(inout s, "<dedent>"):
+                        if accept(inout s, "function"):
+                            compile_function(inout s, owner)
+                        else:
+                            while peek(s) != "<nl>":
+                                next(inout s)
+                            skip_lines(inout s)
+            elif accept(inout s, "enum"):
+                next(inout s)
+                expect(inout s, ":")
+                skip_block(inout s)
+            elif accept(inout s, "extern"):
+                next(inout s)
+                expect(inout s, ":")
+                skip_block(inout s)
+            elif accept(inout s, "trait"):
+                next(inout s)
+                expect(inout s, ":")
+                skip_block(inout s)
+            elif accept(inout s, "import"):
+                next(inout s)
+                while accept(inout s, "."):
+                    next(inout s)
+                expect(inout s, "<nl>")
+            else:
+                next(inout s)
+    write_runtime(path)
+    write_funcsigs(s, path)
+    write_task_channel_decls(s, path)
+    write_types(s, path)
+    write_channels(s, path)
+    write_tasks(s, path)
+    write_lambdas(s, path)
+    for i in 0..len(s.funcs):
+        save(path, signature(s, i) + ";")
+    write_spawns(s, path)
+    for i in 0..len(s.out):
+        save(path, s.out[i])
+    save(path, "int main(int argc, char** argv) { dust_argc = argc, dust_argv = argv; f_main(); return 0; }")
+
+function main():
+    source = input()
+    target = input()
+    ok = false
+    text = __file_read(source, inout ok)
+    if not ok:
+        print("cannot read " + source)
+        unsafe:
+            exit(1)
+    compile(source, text, target, List())

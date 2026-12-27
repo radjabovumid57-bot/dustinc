@@ -1,0 +1,42 @@
+# Work for several tasks. A task is an ordinary spawn; the compiler checks that
+# tasks do not share variables, so they talk through channels.
+extern "tasks.h":
+    function tasks_sleep(milliseconds: i32)
+    function tasks_ticks() -> i32
+
+function sleep(milliseconds: int):
+    unsafe:
+        tasks_sleep(i32(milliseconds))
+
+function ticks() -> int:
+    unsafe:
+        return int(tasks_ticks())
+
+# Sends three messages, one every `period` milliseconds.
+function worker(name: str, period: int, out: Channel<str>):
+    for i in 1..4:
+        sleep(period)
+        out.send(name + str(i))
+
+# Works for a long time without ever waiting.
+function hog(milliseconds: int, out: Channel<str>):
+    end = ticks() + milliseconds / 10
+    while ticks() < end:
+        pass
+    out.send("hog done")
+
+function short_nap(out: Channel<str>):
+    sleep(100)
+    out.send("woke while hog was busy")
+
+function count_primes(low: int, high: int) -> int:
+    found = 0
+    for n in low..high:
+        prime = n > 1
+        d = 2
+        while prime and d * d <= n:
+            prime = n % d != 0
+            d += 1
+        if prime:
+            found += 1
+    return found

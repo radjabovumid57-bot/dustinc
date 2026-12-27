@@ -1,0 +1,118 @@
+# A very simple file system.
+#   sector 0          the letters "DFS1"
+#   sectors 1..4      the directory: 64 entries of 32 bytes (name, then size)
+#   from sector 8 on  eight sectors for each entry, so a file is at most 4 KiB
+import disk
+import std.core
+
+constant FILES = 64
+constant NAME = 24                # bytes for a name, including the closing 0
+constant BIGGEST = 4096
+constant DATA = 8
+
+function mounted() -> bool:
+    block: [u8; 512] = [0; 512]
+    if not disk.read(0, inout block):
+        return false
+    return block[0] == 68 and block[1] == 70 and block[2] == 83 and block[3] == 49
+
+# Makes an empty file system. Whatever was on the disk is lost.
+function format() -> bool:
+    block: [u8; 512] = [0; 512]
+    for sector in 1..5:
+        if not disk.write(sector, block):
+            return false
+    block[0] = 68
+    block[1] = 70
+    block[2] = 83
+    block[3] = 49
+    return disk.write(0, block)
+
+function name_at(block: [u8; 512], at: int) -> str:
+    name = ""
+    i = 0
+    while i < NAME and block[at + i] != 0:
+        name += chr(block[at + i])
+        i += 1
+    return name
+
+function size_at(block: [u8; 512], at: int) -> int:
+    return int(block[at + NAME]) | (int(block[at + NAME + 1]) << 8)
+
+# The entry of a file, or -1.
+function find(name: str) -> int:
+    block: [u8; 512] = [0; 512]
+    for i in 0..FILES:
+        if i % 16 == 0:
+            if not disk.read(1 + i / 16, inout block):
+                return -1
+        if name_at(block, i % 16 * 32) == name:
+            return i
+    return -1
+
+function set_entry(entry: int, name: str, size: int) -> bool:
+    block: [u8; 512] = [0; 512]
+    if not disk.read(1 + entry / 16, inout block):
+        return false
+    at = entry % 16 * 32
+    for i in 0..32:
+        block[at + i] = 0
+    for i in 0..len(name):
+        block[at + i] = name.byte(i)
+    block[at + NAME] = u8(size & 0xFF)
+    block[at + NAME + 1] = u8(size >> 8)
+    return disk.write(1 + entry / 16, block)
+
+# "name size" for every file.
+function list() -> List<str>:
+    found: List<str> = List()
+    block: [u8; 512] = [0; 512]
+    for i in 0..FILES:
+        if i % 16 == 0:
+            if not disk.read(1 + i / 16, inout block):
+                return found
+        at = i % 16 * 32
+        if block[at] != 0:
+            found.push(name_at(block, at) + " " + str(size_at(block, at)))
+    return found
+
+function read(name: str) -> core.Option<str>:
+    entry = find(name)
+    if len(name) == 0 or entry < 0:
+        return core.Option.Nothing
+    block: [u8; 512] = [0; 512]
+    if not disk.read(1 + entry / 16, inout block):
+        return core.Option.Nothing
+    size = size_at(block, entry % 16 * 32)
+    text = ""
+    for i in 0..size:
+        if i % 512 == 0:
+            if not disk.read(DATA + entry * 8 + i / 512, inout block):
+                return core.Option.Nothing
+        text += chr(block[i % 512])
+    return core.Option.Some(text)
+
+# Creates or replaces a file. False if the name or text is too long, the
+# directory is full or the disk fails.
+function write(name: str, text: str) -> bool:
+    if len(name) == 0 or len(name) >= NAME or len(text) > BIGGEST:
+        return false
+    entry = find(name)
+    if entry < 0:
+        entry = find("")            # an unused entry has an empty name
+    if entry < 0:
+        return false
+    block: [u8; 512] = [0; 512]
+    for i in 0..len(text):
+        block[i % 512] = text.byte(i)
+        if i % 512 == 511 or i == len(text) - 1:
+            if not disk.write(DATA + entry * 8 + i / 512, block):
+                return false
+    # The entry goes last, so an interrupted write does not name half a file.
+    return set_entry(entry, name, len(text))
+
+function remove(name: str) -> bool:
+    entry = find(name)
+    if len(name) == 0 or entry < 0:
+        return false
+    return set_entry(entry, "", 0)

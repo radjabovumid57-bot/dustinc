@@ -1,0 +1,3 @@
+# it is a constant
+constant N = 1
+N = 2

@@ -1,0 +1,4 @@
+function main():
+    a: List<int> = List()
+    b = a
+    c = a

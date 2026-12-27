@@ -1,0 +1,21 @@
+# Reading and writing the chip's registers.
+function read(address: int) -> u32:
+    unsafe:
+        register: Ptr<u32> = Ptr(address)
+        return register.volatile_read()
+
+function write(address: int, value: u32):
+    unsafe:
+        register: Ptr<u32> = Ptr(address)
+        register.volatile_write(value)
+
+# Changes only the bits in `mask`.
+function change(address: int, mask: u32, value: u32):
+    write(address, (read(address) & ~mask) | value)
+
+# Waits, but not for ever, until any bit of `mask` is set.
+function wait_for(address: int, mask: u32) -> bool:
+    for i in 0..100000:
+        if read(address) & mask != 0:
+            return true
+    return false

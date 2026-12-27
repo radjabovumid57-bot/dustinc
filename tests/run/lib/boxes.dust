@@ -1,0 +1,15 @@
+constant MAX = 100
+
+struct Box<T>:
+    value: T
+
+    function get() -> T:
+        return self.value
+
+function wrap<T>(value: T) -> Box<T>:
+    return Box(value = value)
+
+function limit<T>(value: T) -> T:
+    if value > T(MAX):
+        return T(MAX)
+    return value

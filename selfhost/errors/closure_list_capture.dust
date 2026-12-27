@@ -1,0 +1,4 @@
+# is not copied silently
+function main():
+    items: List<int> = [1]
+    f = function() -> int: len(items)

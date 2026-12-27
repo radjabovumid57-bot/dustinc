@@ -1,0 +1,5 @@
+enum Tree:
+    Node(children: List<Tree>)
+
+function main():
+    pass

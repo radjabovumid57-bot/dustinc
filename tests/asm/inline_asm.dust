@@ -1,0 +1,6 @@
+# Machine instructions, written for the target. "nop" does nothing anywhere.
+function main():
+    unsafe:
+        asm("nop")
+        asm("nop\n\tnop")
+    print("done")

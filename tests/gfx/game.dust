@@ -1,0 +1,33 @@
+# The rules of examples/game, checked without a window.
+import world
+
+function run(inout state: world.World, seconds: int):
+    for i in 0..seconds * 100:
+        state.wait = 100.0          # nothing appears by itself
+        state.step(0.01)
+
+function main():
+    state = world.new(1)
+    state.add(0.0, 0.0, 1.0, world.FIREFLY)
+    run(inout state, 2)
+    print(state.score, state.lives, len(state.things))
+
+    state.add(0.0, 0.0, 1.0, world.DROP)
+    state.add(0.5, 0.0, 1.0, world.DROP)      # falls past the jar
+    run(inout state, 3)
+    print(state.score, state.lives, len(state.things))
+
+    state.steer(5.0)
+    print(state.player)
+    state.add(0.9, 0.0, 1.0, world.DROP)
+    state.add(0.9, 0.3, 1.0, world.DROP)
+    run(inout state, 2)
+    print(state.lives, state.over())
+
+    # Left to itself the game makes things appear and always ends.
+    idle = world.new(7)
+    steps = 0
+    while not idle.over() and steps < 100000:
+        idle.step(0.02)
+        steps += 1
+    print(idle.over())

@@ -1,0 +1,4 @@
+function main():
+    total = 10
+    if total > 1000:
+        print(totl)

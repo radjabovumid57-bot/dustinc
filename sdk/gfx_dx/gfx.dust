@@ -1,0 +1,144 @@
+# A window with Direct3D 11 (Windows). Build with --sdk sdk/gfx_dx. Same API as
+# sdk/gfx (OpenGL); custom shaders here are GLSL translated to HLSL (see gfx.c).
+# Coordinates run from -1 to 1; y points up. Colours run from 0 to 1.
+extern "gfx.h":
+    function gfx_open(title: str, width: i32, height: i32, visible: bool) -> bool
+    function gfx_poll() -> bool
+    function gfx_present()
+    function gfx_close()
+    function gfx_clear(r: f64, g: f64, b: f64)
+    function gfx_vertex(x: f64, y: f64, r: f64, g: f64, b: f64)
+    function gfx_draw()
+    function gfx_shader(vertex_code: str, fragment_code: str) -> u32
+    function gfx_use(program: u32)
+    function gfx_uniform(name: str, value: f64)
+    function gfx_key(code: i32) -> bool
+    function gfx_time() -> f64
+    function gfx_pixel(x: i32, y: i32) -> u32
+    function gfx_save_bmp(path: str) -> bool
+    function gfx_mouse_x() -> f64
+    function gfx_mouse_y() -> f64
+    function gfx_mouse_down() -> bool
+    function gfx_texture(pixels: str, width: i32, height: i32) -> u32
+    function gfx_sprite(id: u32, x: f64, y: f64, width: f64, height: f64)
+    function gfx_image(path: str) -> u32
+    function gfx_texture_width(id: u32) -> i32
+    function gfx_texture_height(id: u32) -> i32
+    function gfx_text(line: str, x: f64, y: f64, size: i32, r: f64, g: f64, b: f64)
+    function gfx_text_width(line: str, size: i32) -> i32
+
+constant ESCAPE = 27
+
+function open(title: str, width: i32, height: i32) -> bool:
+    unsafe:
+        return gfx_open(title, width, height, true)
+
+# A window that is never shown, for tests and for drawing to a file.
+function open_hidden(width: i32, height: i32) -> bool:
+    unsafe:
+        return gfx_open("hidden", width, height, false)
+
+# Handles window messages; false once the user has asked to close.
+function poll() -> bool:
+    unsafe:
+        return gfx_poll()
+
+function present():
+    unsafe:
+        gfx_present()
+
+function close():
+    unsafe:
+        gfx_close()
+
+function clear(r: f64, g: f64, b: f64):
+    unsafe:
+        gfx_clear(r, g, b)
+
+# Every three vertices make a triangle; draw() shows them.
+function vertex(x: f64, y: f64, r: f64, g: f64, b: f64):
+    unsafe:
+        gfx_vertex(x, y, r, g, b)
+
+function draw():
+    unsafe:
+        gfx_draw()
+
+# GLSL sources; the inputs are "in vec2 position" and "in vec3 color".
+function shader(vertex_code: str, fragment_code: str) -> u32:
+    unsafe:
+        return gfx_shader(vertex_code, fragment_code)
+
+# 0 goes back to the built-in shader.
+function use(program: u32):
+    unsafe:
+        gfx_use(program)
+
+function uniform(name: str, value: f64):
+    unsafe:
+        gfx_uniform(name, value)
+
+function key(code: int) -> bool:
+    unsafe:
+        return gfx_key(i32(code))
+
+function time() -> f64:
+    unsafe:
+        return gfx_time()
+
+# 0xRRGGBB of the frame being drawn; (0, 0) is the top left corner.
+function pixel(x: i32, y: i32) -> u32:
+    unsafe:
+        return gfx_pixel(x, y)
+
+function save_bmp(path: str) -> bool:
+    unsafe:
+        return gfx_save_bmp(path)
+
+# The mouse in window coordinates, and whether its left button is held.
+function mouse_x() -> f64:
+    unsafe:
+        return gfx_mouse_x()
+
+function mouse_y() -> f64:
+    unsafe:
+        return gfx_mouse_y()
+
+function mouse_down() -> bool:
+    unsafe:
+        return gfx_mouse_down()
+
+# One letter per pixel: k w r g b y o n s p c are colours, "." is transparent.
+function texture(pixels: str, width: int, height: int) -> u32:
+    unsafe:
+        return gfx_texture(pixels, i32(width), i32(height))
+
+# Draws a texture centred on (x, y).
+function sprite(id: u32, x: f64, y: f64, width: f64, height: f64):
+    unsafe:
+        gfx_sprite(id, x, y, width, height)
+
+# A picture from a PNG, JPG, BMP or GIF file, to draw with sprite(); 0 if it
+# cannot be read.
+function image(path: str) -> u32:
+    unsafe:
+        return gfx_image(path)
+
+# The size in pixels of a picture or texture.
+function width_of(id: u32) -> int:
+    unsafe:
+        return int(gfx_texture_width(id))
+
+function height_of(id: u32) -> int:
+    unsafe:
+        return int(gfx_texture_height(id))
+
+# One line of text with its top left corner at (x, y); size is in pixels.
+function text(line: str, x: f64, y: f64, size: int, r: f64, g: f64, b: f64):
+    unsafe:
+        gfx_text(line, x, y, i32(size), r, g, b)
+
+# How many pixels wide the line would be.
+function text_width(line: str, size: int) -> int:
+    unsafe:
+        return int(gfx_text_width(line, i32(size)))

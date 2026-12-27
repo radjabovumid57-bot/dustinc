@@ -1,0 +1,7 @@
+enum E:
+    A(x: int)
+    B(x: int, l: List<int>)
+    C
+
+function main():
+    print(E.C == E.C)

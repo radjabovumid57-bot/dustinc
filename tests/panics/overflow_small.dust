@@ -1,0 +1,4 @@
+# integer overflow
+function main():
+    x: i8 = 100
+    print(x * x)

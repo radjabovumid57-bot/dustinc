@@ -1,0 +1,8 @@
+struct A:
+    b: List<B>
+
+struct B:
+    a: A
+
+function main():
+    pass

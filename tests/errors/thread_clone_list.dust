@@ -1,0 +1,8 @@
+# a Task cannot be copied
+function one() -> int:
+    return 1
+
+function main():
+    tasks: List<Task<int>> = List()
+    tasks.push(spawn one())
+    other = tasks.clone()
