@@ -1,0 +1,27 @@
+# GPU: a heavy Mandelbrot fragment shader in a hidden 1280x720 OpenGL window.
+import gfx
+
+function main():
+    if not gfx.open_hidden(1280, 720):
+        print("cannot open OpenGL 3.3")
+        return
+    vertex = "#version 330\nin vec2 position; void main() { gl_Position = vec4(position, 0.0, 1.0); }\n"
+    fragment = "#version 330\nuniform float seed; out vec4 pixel;\nvoid main() {\n    vec2 p = (gl_FragCoord.xy / vec2(1280.0, 720.0)) * 4.0 - vec2(2.0);\n    vec2 c = vec2(-0.7269 + 0.00001 * seed, 0.1889);\n    vec2 z = p;\n    int n = 0;\n    for (int i = 0; i < 300; i++) {\n        float x = z.x * z.x - z.y * z.y + c.x;\n        float y = 2.0 * z.x * z.y + c.y;\n        z = vec2(x, y);\n        if (z.x * z.x + z.y * z.y > 16.0) break;\n        n = i;\n    }\n    float v = float(n) / 300.0;\n    pixel = vec4(v, v * 0.5, 1.0 - v, 1.0);\n}\n"
+    program = gfx.shader(vertex, fragment)
+    gfx.use(program)
+    frames = 12000
+    checksum = 0
+    start = gfx.time()
+    for frame in 0..frames:
+        gfx.uniform("seed", f64(frame % 60))
+        gfx.vertex(-1.0, -1.0, 0.0, 0.0, 0.0)
+        gfx.vertex(1.0, -1.0, 0.0, 0.0, 0.0)
+        gfx.vertex(1.0, 1.0, 0.0, 0.0, 0.0)
+        gfx.vertex(-1.0, -1.0, 0.0, 0.0, 0.0)
+        gfx.vertex(1.0, 1.0, 0.0, 0.0, 0.0)
+        gfx.vertex(-1.0, 1.0, 0.0, 0.0, 0.0)
+        gfx.draw()
+        checksum += int(gfx.pixel(640, 360))
+    elapsed = gfx.time() - start
+    gfx.close()
+    print(frames, int(elapsed * 1000.0), checksum)
